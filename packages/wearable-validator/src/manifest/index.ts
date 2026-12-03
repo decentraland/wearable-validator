@@ -166,6 +166,13 @@ export interface Manifest {
      */
     maxVertices: number;
     /**
+     * Skinned triangles and joints (every skin read, once) the rule measures; above either the check is skipped like
+     * above maxVertices. The largest triangle limit of any category is 5,000 and the avatar has 62 bones, so a model
+     * at these counts fails triangle-count or carries thousands of helper bones.
+     */
+    maxTriangles: number;
+    maxJoints: number;
+    /**
      * How far a vertex on joints that are in place may sit from where the mesh as a whole lands before the binding
      * counts as distorted. No approved model moves such a vertex by 0.0005 m. An armature scaled as a whole moves
      * everything together and is not distortion.
@@ -174,8 +181,9 @@ export interface Manifest {
     /** Two joints carry the same bind offset when every entry of their offset matrices agrees to this (matrix units, metres for the position). */
     offsetMatchMeters: number;
     /**
-     * A file whose joints are in another order moves the vertices weighted to the misplaced joints, and those are
-     * the ones counted, whatever share of the weight they carry (a rigid item all on one misplaced joint is 100%). At
+     * A file whose joints are in another order moves the vertices weighted to the misplaced joints; those that land
+     * more than bindPoseToleranceMeters from where name matching puts them are counted (a rigid item all on one
+     * misplaced joint is about 100%). At
      * errorShare of the mesh's vertices or more it fails; under it, it warns. In the calibration set the four real
      * cases are at 2.4% (a 28-vertex token earring beside a 1,131-vertex staff that is fine), 44%, 55% and 57%, the
      * last three all visibly deformed in the client. Giving 506 clean approved models that other order puts vertices

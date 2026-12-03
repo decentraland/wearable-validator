@@ -40,12 +40,27 @@ export interface SkinJoint {
   carrier: string | null;
   /** The joint's position in its skin's joint list when the rig has a bone there; null for joints past the rig's length. */
   slot: number | null;
+  /** Index in `joints` of the joint at the carrier's slot: the joint itself for one at a rig slot, the slot joint above it for a helper. null when nothing carries it. */
+  carrierJoint: number | null;
   /**
    * Where the avatar's bind pose puts what this joint holds, against where the file has it: rig bind matrix × the
    * file's inverse bind matrix, identity when the file was bound to the avatar's bind pose. A joint past the rig's
    * length has its carrier's: the client keeps its own bind pose and hangs it from that bone. null when nothing carries it.
    */
   bindOffset: number[] | null;
+  /**
+   * The bind offset the joint would have if the avatar matched bones by name, as Blender and the Builder preview do:
+   * the rig bone of the joint's name × the file's inverse bind matrix. A helper has its carrier joint's. null when the
+   * rig has no bone of that name.
+   */
+  nameOffset: number[] | null;
+}
+
+/** What reading a model's skinned geometry costs, counted before reading it. */
+export interface SkinWork {
+  vertices: number;
+  triangles: number;
+  joints: number;
 }
 
 /** One drawn piece of skinned geometry: a primitive under a skin. */
@@ -84,8 +99,12 @@ function skinnedPrimitives(doc: Document): SkinnedPrimitive[] | null {
     const name = node.getName() || mesh.getName() || "mesh";
     for (const prim of mesh.listPrimitives()) {
       const position = prim.getAttribute("POSITION");
-      if (!position) continue;
-      const attributes = ["JOINTS_0", "WEIGHTS_0", "JOINTS_1", "WEIGHTS_1"].map((semantic) => prim.getAttribute(semantic));
+      // glTF allows nothing else; another type would be read past each element
+      if (!position || position.getType() !== "VEC3") continue;
+      const attributes = ["JOINTS_0", "WEIGHTS_0", "JOINTS_1", "WEIGHTS_1"].map((semantic) => {
+        const accessor = prim.getAttribute(semantic);
+        return accessor && accessor.getType() === "VEC4" ? accessor : null;
+      });
       const key = [skin, position, ...attributes, prim.getIndices()].map(idOf).concat(prim.getMode()).join(",");
       if (seen.has(key)) continue;
       seen.add(key);
@@ -95,25 +114,49 @@ function skinnedPrimitives(doc: Document): SkinnedPrimitive[] | null {
   return skinned ? out : null;
 }
 
-/** How many skinned vertices the model draws, without reading them: what the check compares with its limit before measuring. null when the model has no skinned mesh. */
-export function countSkinnedVertices(doc: Document): number | null {
-  const primitives = skinnedPrimitives(doc);
-  if (!primitives) return null;
-  let count = 0;
-  for (const { prim, weighted } of primitives) if (weighted) count += prim.getAttribute("POSITION")!.getCount();
-  return count;
+function countWork(primitives: SkinnedPrimitive[]): SkinWork {
+  const work = { vertices: 0, triangles: 0, joints: 0 };
+  const skins = new Set<Skin>();
+  for (const { skin, prim, weighted } of primitives) {
+    if (!weighted) continue;
+    const count = prim.getAttribute("POSITION")!.getCount();
+    work.vertices += count;
+    if (prim.getMode() === 4) work.triangles += Math.floor((prim.getIndices()?.getCount() ?? count) / 3);
+    if (!skins.has(skin)) work.joints += skin.listJoints().length;
+    skins.add(skin);
+  }
+  return work;
+}
+
+/** Whether the model draws any skinned mesh that is not a collider. */
+export function hasSkinnedPrimitive(doc: Document): boolean {
+  return skinnedPrimitives(doc) !== null;
 }
 
 /** Reads every skinned triangle mesh (colliders excluded) into one geometry. null when the model has no skinned mesh. */
 export function readSkinnedGeometry(doc: Document, rig: RigBone[]): SkinnedGeometry | null {
+  return readSkinnedGeometryWithin(doc, rig)?.geometry ?? null;
+}
+
+/**
+ * The same, counting the work first: `geometry` is null when any count is over `limit`, and nothing is read then.
+ * null when the model has no skinned mesh.
+ */
+export function readSkinnedGeometryWithin(doc: Document, rig: RigBone[], limit?: SkinWork): { work: SkinWork; geometry: SkinnedGeometry | null } | null {
   const primitives = skinnedPrimitives(doc);
   if (!primitives) return null;
-  let total = 0;
-  for (const { prim, weighted } of primitives) if (weighted) total += prim.getAttribute("POSITION")!.getCount();
+  const work = countWork(primitives);
+  const over = limit && (work.vertices > limit.vertices || work.triangles > limit.triangles || work.joints > limit.joints);
+  return { work, geometry: over ? null : readPrimitives(primitives, work, rig) };
+}
+
+function readPrimitives(primitives: SkinnedPrimitive[], work: SkinWork, rig: RigBone[]): SkinnedGeometry {
+  const total = work.vertices;
   const positions = new Float32Array(total * 3);
   const influences = new Uint32Array(total * 4);
   const weights = new Float32Array(total * 4);
-  const triangles: number[] = [];
+  const triangles = new Uint32Array(work.triangles * 3);
+  let triangleEnd = 0;
   const joints: SkinJoint[] = [];
   const parts: SkinnedGeometry["parts"] = [];
   const unweighted = new Set<string>();
@@ -171,10 +214,14 @@ export function readSkinnedGeometry(doc: Document, rig: RigBone[]): SkinnedGeome
       const a = indices ? indices.getScalar(i) : i;
       const b = indices ? indices.getScalar(i + 1) : i + 1;
       const c = indices ? indices.getScalar(i + 2) : i + 2;
-      if (a >= 0 && b >= 0 && c >= 0 && a < count && b < count && c < count) triangles.push(base + a, base + b, base + c);
+      if (a >= 0 && b >= 0 && c >= 0 && a < count && b < count && c < count) {
+        triangles[triangleEnd++] = base + a;
+        triangles[triangleEnd++] = base + b;
+        triangles[triangleEnd++] = base + c;
+      }
     }
   }
-  return { vertexCount: total, positions, influences, weights, triangles: new Uint32Array(triangles), joints, parts, invalidInfluences, unweighted: [...unweighted] };
+  return { vertexCount: total, positions, influences, weights, triangles: triangles.subarray(0, triangleEnd), joints, parts, invalidInfluences, unweighted: [...unweighted] };
 }
 
 /** Appends one skin's joints and returns where they sit. */
@@ -184,19 +231,40 @@ function readJoints(skin: Skin, rig: RigBone[], joints: SkinJoint[]): { base: nu
   // an accessor of another type holds no matrices to read
   const stored = inverseBind && inverseBind.getType() === "MAT4" ? inverseBind.getCount() : 0;
   const skinJoints = skin.listJoints();
+  const rigIndex = new Map(rig.map((bone, index) => [bone.name, index]));
   // the rig slot that carries each node; helper chains ask their parent, so every node is answered once
   const slotOf = new Map<Node, number | null>(skinJoints.slice(0, rig.length).map((joint, index) => [joint, index]));
   skinJoints.forEach((joint, index) => {
     if (index >= rig.length) {
       const slot = rigAncestor(joint, slotOf);
       // the rig slots of this skin are already in `joints`: the first rig.length entries from `base`
-      joints.push({ name: joint.getName(), carrier: slot === null ? null : rig[slot].name, slot: null, bindOffset: slot === null ? null : joints[base + slot].bindOffset });
+      const carried = slot === null ? null : joints[base + slot];
+      joints.push({
+        name: joint.getName(),
+        carrier: carried && carried.carrier,
+        slot: null,
+        carrierJoint: slot === null ? null : base + slot,
+        bindOffset: carried && carried.bindOffset,
+        nameOffset: carried && carried.nameOffset
+      });
       return;
     }
     // a joint the accessor has no matrix for, or an unreadable one, is bound at the origin, as glTF reads a skin without matrices
     const read = index < stored ? inverseBind!.getElement(index, new Array<number>(16).fill(NaN)) : IDENTITY;
-    const inverse = read.every((value) => Number.isFinite(value)) ? read : IDENTITY;
-    joints.push({ name: joint.getName(), carrier: rig[index].name, slot: index, bindOffset: multiply(rig[index].bindMatrix, inverse) });
+    const offset = (bind: readonly number[]): number[] => {
+      const product = multiply(bind, read);
+      // a matrix whose entries overflow once multiplied is as unreadable as one that already holds NaN
+      return product.every((value) => Number.isFinite(value)) ? product : multiply(bind, IDENTITY);
+    };
+    const named = rigIndex.get(joint.getName());
+    joints.push({
+      name: joint.getName(),
+      carrier: rig[index].name,
+      slot: index,
+      carrierJoint: base + index,
+      bindOffset: offset(rig[index].bindMatrix),
+      nameOffset: named === undefined ? null : offset(rig[named].bindMatrix)
+    });
   });
   return { base, count: skinJoints.length };
 }
@@ -247,12 +315,20 @@ export function poseDeltas(rig: RigBone[], pose: SkinPose): Map<string, readonly
 
 /**
  * Where the avatar draws every vertex: Σ weight × bone delta × bind offset × stored position. Without deltas it is the
- * bind pose, which equals the stored positions when the file was bound to the avatar's own bind pose.
+ * bind pose, which equals the stored positions when the file was bound to the avatar's own bind pose. `byName`, for the
+ * bind pose, takes each joint's name offset instead: where a tool that matches bones by name draws the vertex.
  */
-export function skinPositions(geometry: SkinnedGeometry, deltas?: Map<string, readonly number[]>): Float32Array {
-  const matrices = geometry.joints.map((joint) => {
+export function skinPositions(geometry: SkinnedGeometry, deltas?: Map<string, readonly number[]>, byName = false): Float32Array {
+  const matrices: (readonly number[])[] = [];
+  geometry.joints.forEach((joint, index) => {
+    // a helper moves exactly as the joint that carries it: one product per rig slot, however many helpers hang from it
+    if (joint.carrierJoint !== null && joint.carrierJoint !== index) {
+      matrices.push(matrices[joint.carrierJoint]);
+      return;
+    }
     const delta = (joint.carrier !== null && deltas?.get(joint.carrier)) || IDENTITY;
-    return joint.bindOffset ? multiply(delta, joint.bindOffset) : delta;
+    const offset = byName ? joint.nameOffset ?? joint.bindOffset : joint.bindOffset;
+    matrices.push(offset ? multiply(delta, offset) : delta);
   });
   const out = new Float32Array(geometry.vertexCount * 3);
   const { positions, influences, weights } = geometry;

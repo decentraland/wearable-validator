@@ -5,7 +5,7 @@ import { cleanWeights, riggedGlb } from "#test/helpers/rigged.js";
 import { syntheticGlb } from "#test/helpers/synthetic.js";
 import { transformPoint } from "./gltf.js";
 import { manifest } from "../manifest/index.js";
-import { countSkinnedVertices, poseDeltas, readSkinnedGeometry, skinPositions } from "./skinning.js";
+import { poseDeltas, readSkinnedGeometry, readSkinnedGeometryWithin, skinPositions } from "./skinning.js";
 
 const { rig, poses } = manifest.skinDeformation;
 const pose = (name: string) => poses.find((p) => p.name === name)!;
@@ -98,7 +98,7 @@ describe("skinning", () => {
 
   it("reads a mesh once however many nodes draw it with the same skin", async () => {
     const doc = await new WebIO().readBinary(await riggedGlb({ copies: 300 }));
-    assert.equal(countSkinnedVertices(doc), 49 * 9);
+    assert.equal(readSkinnedGeometryWithin(doc, rig)!.work.vertices, 49 * 9);
     const geometry = readSkinnedGeometry(doc, rig)!;
     assert.equal(geometry.vertexCount, 49 * 9);
     assert.equal(geometry.triangles.length, 48 * 8 * 2 * 3);
@@ -147,6 +147,36 @@ describe("skinning", () => {
     const geometry = readSkinnedGeometry(doc, rig)!;
     assert.equal(geometry.vertexCount, 0);
     assert.deepEqual(geometry.unweighted, ["Band"]);
+  });
+
+  it("counts triangles and joints before reading, and reads nothing over the limit", async () => {
+    const doc = await new WebIO().readBinary(await riggedGlb({ secondMesh: "own-skin", helpers: { Tail: "Avatar_Hips" } }));
+    const within = readSkinnedGeometryWithin(doc, rig, { vertices: 1e6, triangles: 1e6, joints: 1e6 })!;
+    assert.deepEqual(within.work, { vertices: 2 * 49 * 9, triangles: 2 * 48 * 8 * 2, joints: 2 * (rig.length + 1) });
+    assert.ok(within.geometry);
+    assert.equal(readSkinnedGeometryWithin(doc, rig, { ...within.work, triangles: within.work.triangles - 1 })!.geometry, null);
+    assert.equal(readSkinnedGeometryWithin(doc, rig, { ...within.work, joints: within.work.joints - 1 })!.geometry, null);
+  });
+
+  it("skips a POSITION that is not VEC3 instead of reading past each element", async () => {
+    const doc = await new WebIO().readBinary(await riggedGlb());
+    doc.getRoot().listAccessors().find((accessor) => accessor.getName() === "POSITION")!.setType("VEC2");
+    assert.equal(readSkinnedGeometry(doc, rig)!.vertexCount, 0);
+  });
+
+  it("binds a joint at the origin when its inverse bind matrix overflows once multiplied", async () => {
+    const doc = await new WebIO().readBinary(await riggedGlb());
+    const inverseBind = doc.getRoot().listAccessors().find((accessor) => accessor.getName() === "inverse_bind")!;
+    inverseBind.setArray(new Float32Array(inverseBind.getCount() * 16).fill(3e38));
+    for (const joint of readSkinnedGeometry(doc, rig)!.joints) assert.ok(joint.bindOffset!.every((value) => Number.isFinite(value)), joint.name);
+  });
+
+  it("a helper joint under a misplaced bone keeps that bone as its carrier joint", async () => {
+    const doc = await new WebIO().readBinary(await riggedGlb({ jointOrder: (names) => [...names].sort(), helpers: { Hair_1: "Avatar_Head" } }));
+    const geometry = readSkinnedGeometry(doc, rig)!;
+    const helper = geometry.joints[rig.length];
+    assert.equal(geometry.joints[helper.carrierJoint!].name, "Avatar_Head");
+    assert.equal(helper.nameOffset, geometry.joints[helper.carrierJoint!].nameOffset);
   });
 
   it("returns null for a model without a skinned mesh", async () => {

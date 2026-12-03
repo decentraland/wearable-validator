@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { validate, manifest } from "../../../index.js";
+import { WebIO } from "@gltf-transform/core";
+import { validate, manifest, AVATAR_BONE_NAMES } from "../../../index.js";
 import { parseModel } from "../../../logic/gltf.js";
 import type { CheckContext } from "../../../types.js";
 import { measureGeometry, skinDeformation } from "./index.js";
@@ -127,9 +128,10 @@ describe("skin-deformation (M-17)", () => {
       // a hat painted entirely to Avatar_Head, in a file that lists its joints alphabetically: in-world another bone carries it
       const { findings } = await run({ jointOrder: (names) => [...names].sort(), weights: () => ({ Avatar_Head: 1 }) }, "hat");
       assert.deepEqual(signals(findings), ["error:joint-order"]);
-      assert.equal(findings[0].measured, 1);
+      // a vertex or two near the axis the wrong bone turns the hat around stay within the tolerance
+      assert.ok((findings[0].measured as number) > 0.99);
       assert.equal(findings[0].data?.bone, "Avatar_Head");
-      assert.equal(findings[0].data?.vertices, 441);
+      assert.ok((findings[0].data?.offsetMeters as number) > 0.1);
     });
 
     it("errors when two neighbouring bones are swapped and the mesh is all on one of them", async () => {
@@ -178,6 +180,40 @@ describe("skin-deformation (M-17)", () => {
         assert.deepEqual(signals(findings), ["error:joint-order"], secondMesh);
         assert.equal(findings[0].data?.joints, out, secondMesh);
       }
+    });
+  });
+
+  describe("joint order, measured against where Blender draws the mesh", () => {
+    it("calls a helper joint under a misplaced bone joint order, not bind pose", async () => {
+      // hair on a chain under the head, in an alphabetical joint list: the exporter puts Hair_* after Avatar_*
+      const { findings } = await run({ jointOrder: (names) => [...names].sort(), helpers: { Hair_1: "Avatar_Head" }, weights: () => ({ Hair_1: 1 }) }, "hair");
+      assert.deepEqual(signals(findings), ["error:joint-order"]);
+      assert.equal(findings[0].data?.bone, "Avatar_Head");
+    });
+
+    it("leaves out a vertex the misplaced joint barely moves, and measures the rest of the mesh", async () => {
+      const swapTips = (names: string[]): string[] => names.map((name) => (name === "Avatar_LeftHandPinky4" ? "Avatar_LeftHandRing4" : name === "Avatar_LeftHandRing4" ? "Avatar_LeftHandPinky4" : name));
+      const tip = await run({ jointOrder: swapTips, weights: (x, y) => (x === 0.6 && y < 1.37 ? { Avatar_LeftArm: 0.995, Avatar_LeftHandPinky4: 0.005 } : undefined) });
+      assert.deepEqual(tip.findings, []);
+      // the same file with half a sleeve on the hips: symmetry still runs
+      const both = await run({ jointOrder: swapTips, weights: (x, y) => (x === 0.6 && y < 1.37 ? { Avatar_LeftArm: 0.995, Avatar_LeftHandPinky4: 0.005 } : x < -0.4 ? { Avatar_Hips: 1 } : undefined) });
+      assert.ok(signals(both.findings).some((signal) => signal.endsWith(":symmetry")));
+    });
+
+    it("keeps measuring the rest of the mesh when only a small part is on misplaced joints", async () => {
+      const swapTail = (names: string[]): string[] => [...names.slice(0, -2), names[names.length - 1], names[names.length - 2]];
+      const { findings } = await run({ jointOrder: swapTail, weights: (x) => (x === 0.6 ? { Avatar_Head: 1 } : x < -0.4 ? { Avatar_Hips: 1 } : undefined) });
+      const seen = signals(findings);
+      assert.ok(seen.includes("warning:joint-order"));
+      assert.ok(seen.includes("error:symmetry"));
+    });
+
+    it("reports how far a rigid item lands from its place when no joint is in place", async () => {
+      // every joint one position later than the avatar's
+      const { findings } = await run({ jointOrder: (names) => [names[names.length - 1], ...names.slice(0, -1)], weights: () => ({ Avatar_Head: 1 }) }, "hat");
+      assert.deepEqual(signals(findings), ["error:joint-order"]);
+      assert.ok((findings[0].data?.offsetMeters as number) > config.bindPoseToleranceMeters);
+      assert.doesNotMatch(findings[0].message, /up to 0 m/);
     });
   });
 
@@ -243,8 +279,33 @@ describe("skin-deformation (M-17)", () => {
       assert.equal(execution.status, "skipped");
       assert.equal(execution.coverage, "missing");
       assert.deepEqual(execution.findings, []);
-      assert.match(execution.reason ?? "", /"model.glb" has 441 skinned vertices — skin deformation is measured up to 100\./);
-      assert.equal(skinDeformation.measure?.(context), "441 skinned vertices, not measured");
+      assert.match(execution.reason ?? "", /"model.glb" has 441 skinned vertices, 768 triangles and 62 joints — skin deformation is measured up to 100 skinned vertices/);
+      assert.equal(skinDeformation.measure?.(context), '"model.glb" not measured (441 skinned vertices, 768 triangles and 62 joints)');
+    });
+
+    it("skips only the model over the limit and keeps the findings of the others", async () => {
+      const limited = { ...manifest, skinDeformation: { ...config, maxVertices: 300 } };
+      const big = await parseModel(await riggedGlb());
+      // 31 columns × 9 rows = 279 vertices, under the limit, in alphabetical joint order
+      const small = await parseModel(await riggedGlb({ minX: -0.15, jointOrder: (names) => [...names].sort() }));
+      const context = { models: [{ doc: big.doc, mainFile: "male.glb" }, { doc: small.doc, mainFile: "female.glb" }], manifest: limited, category: "upper_body" } as unknown as CheckContext;
+      const execution = await skinDeformation.run(context);
+      assert.ok(!Array.isArray(execution));
+      assert.equal(execution.status, "failed");
+      assert.equal(execution.coverage, "missing");
+      assert.deepEqual(signals(execution.findings), ["error:joint-order"]);
+      assert.equal(execution.findings[0].where, "female.glb");
+      assert.match(execution.reason ?? "", /"male.glb" has 441 skinned vertices/);
+    });
+
+    it("skips a model whose triangles or joints are over the limit, whatever its vertex count", async () => {
+      const { doc } = await parseModel(await riggedGlb());
+      for (const limit of [{ maxTriangles: 100 }, { maxJoints: 50 }]) {
+        const context = { models: [{ doc, mainFile: "model.glb" }], manifest: { ...manifest, skinDeformation: { ...config, ...limit } }, category: "upper_body" } as unknown as CheckContext;
+        const execution = await skinDeformation.run(context);
+        assert.ok(!Array.isArray(execution));
+        assert.equal(execution.status, "skipped", JSON.stringify(limit));
+      }
     });
 
     it("does not count a mesh drawn by many nodes more than once", async () => {
@@ -273,7 +334,7 @@ describe("skin-deformation (M-17)", () => {
       influences: new Uint32Array(count * 4).fill(11),
       weights: Float32Array.from({ length: count * 4 }, (_, i) => (i % 4 === 0 ? 1 : 0)),
       triangles: new Uint32Array(0),
-      joints: config.rig.map((bone, slot) => ({ name: bone.name, carrier: bone.name, slot, bindOffset: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] })),
+      joints: config.rig.map((bone, slot) => ({ name: bone.name, carrier: bone.name, slot, carrierJoint: slot, bindOffset: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], nameOffset: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] })),
       parts: [{ node: "Stack", start: 0, end: count }],
       invalidInfluences: 0,
       unweighted: []
@@ -328,9 +389,9 @@ describe("skin-deformation (M-17)", () => {
       const { result, findings } = await run({ weights: (x, y) => (x === 0 && y < 1.42 ? { Avatar_LeftArm: 1 } : undefined) });
       assert.deepEqual(signals(findings), ["warning:spike"]);
       assert.equal(status(result, "skin-deformation"), "warning");
-      assert.equal(findings[0].limit, config.stretch.localGrowthMeters);
-      assert.ok((findings[0].measured as number) >= config.stretch.localGrowthMeters);
-      assert.ok((findings[0].data?.edges as number) >= config.stretch.localMinEdges);
+      assert.equal(findings[0].limit, config.stretch.localMinEdges);
+      assert.ok((findings[0].measured as number) >= config.stretch.localMinEdges);
+      assert.ok((findings[0].data?.growthMeters as number) >= config.stretch.localGrowthMeters);
       assert.deepEqual([...(findings[0].data?.bones as string[])].sort(), ["Avatar_LeftArm", "Avatar_Spine2"]);
       assert.match(findings[0].message, /with the arms /);
       assert.match(findings[0].message, /mesh "Band"/);
@@ -411,6 +472,18 @@ describe("skin-deformation (M-17)", () => {
   it("is not applicable to emotes", async () => {
     const result = await validate(await syntheticZip({ kind: "emote" }), { checks: ["skin-deformation"] });
     assert.equal(result.checks.length, 0);
+  });
+
+  it("is not applicable to a wearable whose only skinned mesh is a collider", async () => {
+    const io = new WebIO();
+    const doc = await io.readBinary(await riggedGlb());
+    doc.getRoot().listNodes().find((node) => node.getName() === "Band")!.setName("Band_collider");
+    const result = await validate(await syntheticZip({ glb: await io.writeBinary(doc) }), { checks: ["skin-deformation"] });
+    assert.equal(result.checks.length, 0);
+  });
+
+  it("the rig names the same bones skeleton (M-09) expects", () => {
+    assert.deepEqual(config.rig.map((bone) => bone.name).sort(), [...AVATAR_BONE_NAMES].sort());
   });
 
   it("is not applicable to a wearable without a skinned mesh", async () => {
