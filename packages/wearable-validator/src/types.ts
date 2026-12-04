@@ -111,6 +111,8 @@ export interface NormalizedItem {
   tags?: string[];
   hides?: string[];
   replaces?: string[];
+  /** Hides the engine applies by default that this item turns off (today only "hands", under an upper body). */
+  removesDefaultHiding?: string[];
   representations?: { bodyShapes: string[]; mainFile: string; contents: string[]; overrideHides?: string[]; overrideReplaces?: string[] }[];
   thumbnailPath?: string;
   rarityImagePath?: string;
