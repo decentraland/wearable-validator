@@ -34,7 +34,9 @@ export interface RiggedOptions {
   /** The band's primitive this many times in its one mesh, all made of the same accessors. */
   primitiveCopies?: number;
   /** Draw the band as one triangle strip per row of quads, or one triangle fan per quad, instead of one triangle list. */
-  draw?: "strips" | "fans";
+  draw?: "strips" | "fans" | "joined-strip";
+  /** With secondMesh "own-skin": store the lining this many times larger, with inverse bind matrices that make up for it, so it still lands on the avatar where the band does. */
+  liningScale?: number;
   /** Add a JOINTS_1 and WEIGHTS_1 of the wrong type (SCALAR): a damaged second set a reader must leave alone. */
   scalarSecondSet?: boolean;
   /** A second mesh node, "Lining", with its own mesh (the same band, 1 cm behind) and, with "own-skin", its own skin listing the same joints: one skin per mesh, as some exporters write. */
@@ -152,14 +154,21 @@ export async function riggedGlb(options: RiggedOptions = {}): Promise<Uint8Array
     // the same quads: a strip per row walks its columns bottom, top, bottom, top; a fan per quad turns around its first corner
     const pieces: number[][] = [];
     for (let row = 0; row < rows - 1; row++) {
-      if (options.draw === "strips") pieces.push(Array.from({ length: columns * 2 }, (_, i) => (row + (i % 2)) * columns + Math.floor(i / 2)));
+      if (options.draw === "joined-strip") {
+        // one strip for the whole band: each row is joined to the next by repeating its last index and the next row's first
+        const strip = Array.from({ length: columns * 2 }, (_, i) => (row + (i % 2)) * columns + Math.floor(i / 2));
+        const joined = pieces[0] ?? [];
+        if (joined.length > 0) joined.push(joined[joined.length - 1], strip[0]);
+        joined.push(...strip);
+        pieces[0] = joined;
+      } else if (options.draw === "strips") pieces.push(Array.from({ length: columns * 2 }, (_, i) => (row + (i % 2)) * columns + Math.floor(i / 2)));
       else for (let column = 0; column < columns - 1; column++) {
         const a = row * columns + column;
         pieces.push([a, a + 1, a + columns + 1, a + columns]);
       }
     }
     pieces.forEach((piece, index) => {
-      const part = prim.clone().setMode(options.draw === "strips" ? 5 : 6);
+      const part = prim.clone().setMode(options.draw === "fans" ? 6 : 5);
       mesh.addPrimitive(part.setIndices(doc.createAccessor(`indices_${index}`).setType("SCALAR").setArray(new Uint16Array(piece)).setBuffer(buffer)));
     });
   } else {
@@ -185,7 +194,15 @@ export async function riggedGlb(options: RiggedOptions = {}): Promise<Uint8Array
     const lining = prim.clone().setAttribute("POSITION", doc.createAccessor("POSITION_lining").setType("VEC3").setArray(behind).setBuffer(buffer));
     let liningSkin = skin;
     if (options.secondMesh === "own-skin") {
-      liningSkin = doc.createSkin("skin_lining").setInverseBindMatrices(inverseBindAccessor);
+      const larger = options.liningScale ?? 1;
+      let liningBind = inverseBindAccessor;
+      if (larger !== 1) {
+        // the inverse bind matrix first shrinks the stored position back: every column but the last divided by the scale
+        behind.forEach((value, i) => (behind[i] = value * larger));
+        lining.getAttribute("POSITION")!.setArray(behind);
+        liningBind = doc.createAccessor("inverse_bind_lining").setType("MAT4").setArray(kept.map((value, i) => (i % 16 < 12 ? value / larger : value))).setBuffer(buffer);
+      }
+      liningSkin = doc.createSkin("skin_lining").setInverseBindMatrices(liningBind);
       for (const name of order) liningSkin.addJoint(nodes.get(name)!);
     }
     scene.addChild(doc.createNode("Lining").setMesh(doc.createMesh("Lining").addPrimitive(lining)).setSkin(liningSkin));

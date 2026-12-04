@@ -4,7 +4,7 @@ import { WebIO } from "@gltf-transform/core";
 import { validate, manifest, AVATAR_BONE_NAMES } from "../../../index.js";
 import { parseModel } from "../../../logic/gltf.js";
 import type { CheckContext } from "../../../types.js";
-import { measureGeometry, skinDeformation } from "./index.js";
+import { measureGeometry, skinDeformation, skinDeformationFindings } from "./index.js";
 import { found, status } from "#test/helpers/findings.js";
 import { cleanWeights, riggedGlb, type RiggedOptions } from "#test/helpers/rigged.js";
 import { syntheticGlb, syntheticZip } from "#test/helpers/synthetic.js";
@@ -268,6 +268,54 @@ describe("skin-deformation (M-17)", () => {
     });
   });
 
+  it("lets each skin land by its own bind frame: a second skin stored at another scale is not distortion", async () => {
+    const { findings } = await run({ secondMesh: "own-skin", liningScale: 2 });
+    assert.deepEqual(findings, []);
+  });
+
+  describe("numbers next to their limit", () => {
+    const clean = { vertices: 10_000, bind: { vertices: 0, maxOffset: 0, bone: "", node: "" }, invalidInfluences: 0, unweighted: [], symmetry: null, stretch: null, headShare: null };
+    const order = { joints: 2, vertices: 0, maxOffset: 0.3, slot: 60, name: "Avatar_Head", expected: "Avatar_Neck", node: "Band" };
+
+    it("a joint-order share just under the limit does not read as the limit", () => {
+      const vertices = Math.round(config.jointOrder.errorShare * 10_000) - 4;
+      const [found] = skinDeformationFindings("model.glb", { ...clean, order: { ...order, vertices } }, config, "upper_body");
+      assert.equal(found.severity, "warning");
+      assert.ok((found.measured as number) < config.jointOrder.errorShare);
+      assert.equal(found.measured, vertices / 10_000);
+      assert.match(found.message, new RegExp(`\\(${(vertices / 100).toString().replace(".", "\\.")}%\\)`));
+    });
+
+    it("a head share just under the limit does not read as the limit", () => {
+      const headShare = config.headFollow.minWeightShare - 0.0004;
+      const [found] = skinDeformationFindings("model.glb", { ...clean, order: { ...order, joints: 0 }, headShare }, config, "hat");
+      assert.equal(found.data?.signal, "head-follow");
+      assert.ok((found.measured as number) < config.headFollow.minWeightShare);
+      assert.doesNotMatch(found.message, new RegExp(`only ${config.headFollow.minWeightShare * 100}% of its weight`));
+    });
+  });
+
+  describe("without a category", () => {
+    const context = async (category: string | undefined) => {
+      const { doc } = await parseModel(await riggedGlb());
+      return { models: [{ doc, mainFile: "model.glb" }], manifest, category } as unknown as CheckContext;
+    };
+
+    it("still measures everything else and says the head signal was left out", async () => {
+      const execution = await skinDeformation.run(await context(undefined));
+      assert.ok(!Array.isArray(execution));
+      assert.equal(execution.status, "warning");
+      assert.equal(execution.coverage, "missing");
+      assert.deepEqual(execution.findings.map((f) => `${f.severity}:${String(f.data?.signal)}:${String(f.data?.reason)}`), ["warning:head-follow:category-unknown"]);
+      assert.match(execution.reason ?? "", /the category is unknown/);
+      for (const category of config.headFollow.categories) assert.ok(execution.findings[0].message.includes(category));
+    });
+
+    it("says nothing of the kind when the category is known", async () => {
+      assert.deepEqual(await skinDeformation.run(await context("upper_body")), []);
+    });
+  });
+
   describe("the vertex limit", () => {
     const small = { ...manifest, skinDeformation: { ...config, maxVertices: 100 } };
 
@@ -308,6 +356,17 @@ describe("skin-deformation (M-17)", () => {
       }
     });
 
+    it("over the primitive limit it reports only what it counted: more primitives than the limit", async () => {
+      const few = { ...manifest, skinDeformation: { ...config, maxPrimitives: 5 } };
+      const { doc } = await parseModel(await riggedGlb({ primitiveCopies: 10 }));
+      const context = { models: [{ doc, mainFile: "model.glb" }], manifest: few, category: "upper_body" } as unknown as CheckContext;
+      const execution = await skinDeformation.run(context);
+      assert.ok(!Array.isArray(execution));
+      assert.match(execution.reason ?? "", /"model.glb" has more than 5 mesh primitives — /);
+      assert.doesNotMatch(execution.reason ?? "", /"model.glb" has 0 skinned vertices/);
+      assert.equal(skinDeformation.measure?.(context), '"model.glb" not measured (more than 5 mesh primitives)');
+    });
+
     it("does not count a mesh drawn by many nodes more than once", async () => {
       const result = await validate(await syntheticZip({ glb: await riggedGlb({ copies: 1000 }), category: "upper_body" }), { checks: ["skin-deformation"] });
       assert.equal(status(result, "skin-deformation"), "passed");
@@ -334,7 +393,7 @@ describe("skin-deformation (M-17)", () => {
       influences: new Uint32Array(count * 4).fill(11),
       weights: Float32Array.from({ length: count * 4 }, (_, i) => (i % 4 === 0 ? 1 : 0)),
       triangles: new Uint32Array(0),
-      joints: config.rig.map((bone, slot) => ({ name: bone.name, carrier: bone.name, slot, carrierJoint: slot, bindOffset: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], nameOffset: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] })),
+      joints: config.rig.map((bone, slot) => ({ name: bone.name, carrier: bone.name, slot, carrierJoint: slot, skin: 0, bindOffset: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], nameOffset: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] })),
       parts: [{ node: "Stack", start: 0, end: count }],
       invalidInfluences: 0,
       unweighted: []

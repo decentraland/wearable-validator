@@ -42,6 +42,8 @@ export interface SkinJoint {
   slot: number | null;
   /** Index in `joints` of the joint at the carrier's slot: the joint itself for one at a rig slot, the slot joint above it for a helper. null when nothing carries it. */
   carrierJoint: number | null;
+  /** Which of the model's skins the joint belongs to, counted in the order they are read. Each skin has its own bind frame. */
+  skin: number;
   /**
    * Where the avatar's bind pose puts what this joint holds, against where the file has it: rig bind matrix × the
    * file's inverse bind matrix, identity when the file was bound to the avatar's bind pose. A joint past the rig's
@@ -216,7 +218,7 @@ function readPrimitives(primitives: SkinnedPrimitive[], work: SkinWork, rig: Rig
       unweighted.add(node);
       continue;
     }
-    const range = ranges.get(skin) ?? readJoints(skin, rig, joints);
+    const range = ranges.get(skin) ?? readJoints(skin, rig, joints, ranges.size);
     ranges.set(skin, range);
     const count = position.getCount();
     // vertices another primitive already brought in are only indexed again
@@ -263,7 +265,8 @@ function readPrimitives(primitives: SkinnedPrimitive[], work: SkinWork, rig: Rig
       const a = at(mode === 4 ? t * 3 : mode === 5 ? t : 0);
       const b = at(mode === 4 ? t * 3 + 1 : t + 1);
       const c = at(mode === 4 ? t * 3 + 2 : t + 2);
-      if (a >= 0 && b >= 0 && c >= 0 && a < count && b < count && c < count) {
+      // a strip joined to the next by repeating an index holds triangles with no area: they are not drawn, and neither are their edges
+      if (a !== b && b !== c && a !== c && a >= 0 && b >= 0 && c >= 0 && a < count && b < count && c < count) {
         triangles[triangleEnd++] = base + a;
         triangles[triangleEnd++] = base + b;
         triangles[triangleEnd++] = base + c;
@@ -274,7 +277,7 @@ function readPrimitives(primitives: SkinnedPrimitive[], work: SkinWork, rig: Rig
 }
 
 /** Appends one skin's joints and returns where they sit. */
-function readJoints(skin: Skin, rig: RigBone[], joints: SkinJoint[]): { base: number; count: number } {
+function readJoints(skin: Skin, rig: RigBone[], joints: SkinJoint[], skinNumber: number): { base: number; count: number } {
   const base = joints.length;
   const inverseBind = skin.getInverseBindMatrices();
   // an accessor of another type holds no matrices to read
@@ -293,6 +296,7 @@ function readJoints(skin: Skin, rig: RigBone[], joints: SkinJoint[]): { base: nu
         carrier: carried && carried.carrier,
         slot: null,
         carrierJoint: slot === null ? null : base + slot,
+        skin: skinNumber,
         bindOffset: carried && carried.bindOffset,
         nameOffset: carried && carried.nameOffset
       });
@@ -311,6 +315,7 @@ function readJoints(skin: Skin, rig: RigBone[], joints: SkinJoint[]): { base: nu
       carrier: rig[index].name,
       slot: index,
       carrierJoint: base + index,
+      skin: skinNumber,
       bindOffset: offset(rig[index].bindMatrix),
       nameOffset: named === undefined ? null : offset(rig[named].bindMatrix)
     });

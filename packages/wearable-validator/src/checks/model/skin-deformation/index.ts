@@ -58,6 +58,16 @@ export interface SkinMeasurement {
 const round = (value: number, digits = 3): number => Number(value.toFixed(digits));
 const percent = (share: number): string => `${round(share * 100, 1)}%`;
 
+/**
+ * A measured value next to the limit it was graded against, with as many digits as it takes not to read as the
+ * limit: 0.0996 against 0.1 is 0.0996, never 0.1.
+ */
+function roundBeside(value: number, limit: number, digits = 3): number {
+  for (let d = digits; d < 9; d++) if (value === limit || round(value, d) !== round(limit, d)) return round(value, d);
+  return value;
+}
+const percentBeside = (share: number, limit: number): string => `${roundBeside(share * 100, limit * 100, 1)}%`;
+
 /** The rig names its sides Left and Right; a mirrored bone is the same name with the side swapped. */
 function mirrorBone(name: string): string {
   if (name.includes("Left")) return name.replace("Left", "Right");
@@ -110,8 +120,8 @@ function distance(points: Float32Array, a: number, b: number): number {
  *
  * Joints in place and bound to the avatar's pose all carry the same bind offset: the identity, or one scale and shift
  * when the whole armature was scaled or moved, which moves everything together and is not distortion. Among the
- * joints in place, the offset that carries the most weight (then the one most joints share) says where the mesh as a
- * whole lands; every vertex the order does not move is compared with where that offset alone would put it.
+ * joints in place of a skin, the offset that carries the most weight (then the one most joints share) says where that
+ * skin's meshes land; every vertex the order does not move is compared with where that offset alone would put it.
  */
 function measurePlacement(geometry: SkinnedGeometry, bind: Float32Array, config: Config): Pick<SkinMeasurement, "bind" | "order"> & { moved: Uint8Array } {
   const { rig, bindPoseToleranceMeters: tolerance, offsetMatchMeters } = config;
@@ -125,11 +135,15 @@ function measurePlacement(geometry: SkinnedGeometry, bind: Float32Array, config:
     totals[joint.carrierJoint ?? geometry.influences[i]] += geometry.weights[i];
   }
 
-  const groups = new Map<string, { weight: number; joints: number; joint: number }>();
-  const group = (onlyInPlace: boolean): void => {
+  // each skin has its own bind frame (one may be stored at another scale, with inverse binds that make up for it), so each picks its own reference
+  interface Group { weight: number; joints: number; joint: number }
+  const groupsBySkin = new Map<number, Map<string, Group>>();
+  const group = (onlyInPlace: boolean, skins: Set<number> | null): void => {
     geometry.joints.forEach((joint, index) => {
       const offset = joint.nameOffset ?? joint.bindOffset;
-      if (!offset || joint.slot === null || (onlyInPlace && misplaced[index])) return;
+      if (!offset || joint.slot === null || (onlyInPlace && misplaced[index]) || (skins && !skins.has(joint.skin))) return;
+      const groups = groupsBySkin.get(joint.skin) ?? new Map<string, Group>();
+      groupsBySkin.set(joint.skin, groups);
       const key = offset.map((value) => Math.round(value / offsetMatchMeters)).join(",");
       const known = groups.get(key);
       if (known) {
@@ -138,12 +152,18 @@ function measurePlacement(geometry: SkinnedGeometry, bind: Float32Array, config:
       } else groups.set(key, { weight: totals[index], joints: 1, joint: index });
     });
   };
-  group(true);
-  // a list with every rig bone out of place has no joint in place to go by: the offsets the file meant are the reference
-  if (groups.size === 0) group(false);
-  let main: { weight: number; joints: number; joint: number } | undefined;
-  for (const candidate of groups.values()) {
-    if (!main || candidate.weight > main.weight || (candidate.weight === main.weight && candidate.joints > main.joints)) main = candidate;
+  group(true, null);
+  // a skin with every rig bone out of place has no joint in place to go by: the offsets the file meant are the reference
+  const without = new Set(geometry.joints.map((joint) => joint.skin).filter((skin) => !groupsBySkin.has(skin)));
+  if (without.size > 0) group(false, without);
+  const references = new Map<number, readonly number[]>();
+  for (const [skin, groups] of groupsBySkin) {
+    let main: Group | undefined;
+    for (const candidate of groups.values()) {
+      if (!main || candidate.weight > main.weight || (candidate.weight === main.weight && candidate.joints > main.joints)) main = candidate;
+    }
+    const joint = main && geometry.joints[main.joint];
+    if (joint) references.set(skin, joint.nameOffset ?? joint.bindOffset!);
   }
 
   const bindOut = { vertices: 0, maxOffset: 0, bone: "", node: "" };
@@ -165,8 +185,6 @@ function measurePlacement(geometry: SkinnedGeometry, bind: Float32Array, config:
   }
 
   const byName = heaviest >= 0 ? skinPositions(geometry, undefined, true) : bind;
-  const mainJoint = main && geometry.joints[main.joint];
-  const m = mainJoint ? mainJoint.nameOffset ?? mainJoint.bindOffset! : null;
   const { positions, influences, weights } = geometry;
   const moved = new Uint8Array(geometry.vertexCount);
   let worstBind = -1;
@@ -188,6 +206,7 @@ function measurePlacement(geometry: SkinnedGeometry, bind: Float32Array, config:
         continue;
       }
     }
+    const m = references.get(geometry.joints[influences[v * 4]].skin);
     if (!m) continue;
     const x = positions[v * 3];
     const y = positions[v * 3 + 1];
@@ -400,8 +419,8 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
     const severity = share >= errorShare ? "error" : "warning";
     findings.push(
       finding(meta, severity,
-        `"${file}": the skin lists its joints in another order than the avatar's skeleton: ${order.joints} ${order.joints === 1 ? "joint is" : "joints are"} out of place. Most of the weight on them is on "${order.name}", which the file has at position ${order.slot}, where the avatar has "${order.expected}". In-world, bones are matched by position, not by name, so the ${order.vertices} of ${measurement.vertices} vertices (${percent(share)}) weighted to those joints follow other bones and land up to ${round(order.maxOffset)} m out of place, worst on mesh "${order.node}" — ${severity === "error" ? `${percent(errorShare)} of the mesh or more fails` : `under ${percent(errorShare)} of the mesh, so this is a warning`}. It looks right in Blender and in the Builder preview, which match by name. Skin the mesh to the official armature (Avatar_File.blend) instead of a rebuilt or re-imported one, and export again.`,
-        { where: file, measured: round(share), limit: errorShare, data: { signal: "joint-order", vertices: order.vertices, offsetMeters: round(order.maxOffset), joints: order.joints, position: order.slot, bone: order.name, expected: order.expected, mesh: order.node } })
+        `"${file}": the skin lists its joints in another order than the avatar's skeleton: ${order.joints} ${order.joints === 1 ? "joint is" : "joints are"} out of place. Most of the weight on them is on "${order.name}", which the file has at position ${order.slot}, where the avatar has "${order.expected}". In-world, bones are matched by position, not by name, so the ${order.vertices} of ${measurement.vertices} vertices (${percentBeside(share, errorShare)}) weighted to those joints follow other bones and land up to ${round(order.maxOffset)} m out of place, worst on mesh "${order.node}" — ${severity === "error" ? `${percent(errorShare)} of the mesh or more fails` : `under ${percent(errorShare)} of the mesh, so this is a warning`}. It looks right in Blender and in the Builder preview, which match by name. Skin the mesh to the official armature (Avatar_File.blend) instead of a rebuilt or re-imported one, and export again.`,
+        { where: file, measured: roundBeside(share, errorShare), limit: errorShare, data: { signal: "joint-order", vertices: order.vertices, offsetMeters: round(order.maxOffset), joints: order.joints, position: order.slot, bone: order.name, expected: order.expected, mesh: order.node } })
     );
   }
   if (bind.vertices > 0) {
@@ -417,8 +436,8 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
     const limit = severity === "error" ? config.symmetry.errorShare : config.symmetry.warnShare;
     findings.push(
       finding(meta, severity,
-        `"${file}": the mesh is the same on both sides, but ${symmetry.differing} of ${symmetry.pairs} mirrored vertices (${percent(symmetry.share)}) are weighted differently from their mirror — the limit is ${percent(limit)}. Mostly, the left side follows "${symmetry.bone}" where the right side follows "${symmetry.mirrorBone}", so one side collapses or stretches when the avatar moves. Repaint that side, or copy the good side over (in Blender Weight Paint: Weights → Mirror, or a Mirror modifier with Vertex Groups on), and export again.`,
-        { where: file, measured: round(symmetry.share), limit, data: { signal: "symmetry", vertices: symmetry.differing, bone: symmetry.bone, mirrorBone: symmetry.mirrorBone } })
+        `"${file}": the mesh is the same on both sides, but ${symmetry.differing} of ${symmetry.pairs} mirrored vertices (${percentBeside(symmetry.share, config.symmetry.errorShare)}) are weighted differently from their mirror — the limit is ${percent(limit)}. Mostly, the left side follows "${symmetry.bone}" where the right side follows "${symmetry.mirrorBone}", so one side collapses or stretches when the avatar moves. Repaint that side, or copy the good side over (in Blender Weight Paint: Weights → Mirror, or a Mirror modifier with Vertex Groups on), and export again.`,
+        { where: file, measured: roundBeside(symmetry.share, config.symmetry.errorShare), limit, data: { signal: "symmetry", vertices: symmetry.differing, bone: symmetry.bone, mirrorBone: symmetry.mirrorBone } })
     );
   }
   // the arms, head and torso never stretch an approved mesh this much; the legs come close on gowns, so there it only warns
@@ -428,8 +447,8 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
   if (gross) {
     findings.push(
       finding(meta, gross.local ? "error" : "warning",
-        `"${file}": ${gross.label}, ${percent(gross.grossShare)} of the mesh's edges stretch by ${config.stretch.grossGrowthMeters} m or more (up to ${round(gross.maxGrowth)} m) — the limit is ${percent(config.stretch.grossEdgeShare)}. The worst is on mesh "${gross.node}", between vertices that follow "${gross.bones[0]}" and "${gross.bones[1]}": neighbouring vertices are weighted to bones that move apart. Check the vertex groups are assigned to the right bones and repaint so weights blend smoothly between them.`,
-        { where: file, measured: round(gross.grossShare), limit: config.stretch.grossEdgeShare, data: { signal: "stretch", pose: gross.pose, growthMeters: round(gross.maxGrowth), mesh: gross.node, bones: gross.bones } })
+        `"${file}": ${gross.label}, ${percentBeside(gross.grossShare, config.stretch.grossEdgeShare)} of the mesh's edges stretch by ${config.stretch.grossGrowthMeters} m or more (up to ${round(gross.maxGrowth)} m) — the limit is ${percent(config.stretch.grossEdgeShare)}. The worst is on mesh "${gross.node}", between vertices that follow "${gross.bones[0]}" and "${gross.bones[1]}": neighbouring vertices are weighted to bones that move apart. Check the vertex groups are assigned to the right bones and repaint so weights blend smoothly between them.`,
+        { where: file, measured: roundBeside(gross.grossShare, config.stretch.grossEdgeShare), limit: config.stretch.grossEdgeShare, data: { signal: "stretch", pose: gross.pose, growthMeters: round(gross.maxGrowth), mesh: gross.node, bones: gross.bones } })
     );
   }
   if (!gross || !gross.local) {
@@ -446,8 +465,8 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
   if (category !== undefined && categories.includes(category) && headShare !== null && headShare < minWeightShare) {
     findings.push(
       finding(meta, "warning",
-        `"${file}": this item is worn on the head (${category}), but only ${percent(headShare)} of its weight is on the head bone "${bone}" — expected at least ${percent(minWeightShare)}. It will not follow the head when the head turns or nods. Weight the item to "${bone}".`,
-        { where: file, measured: round(headShare), limit: minWeightShare, data: { signal: "head-follow", bone } })
+        `"${file}": this item is worn on the head (${category}), but only ${percentBeside(headShare, minWeightShare)} of its weight is on the head bone "${bone}" — expected at least ${percent(minWeightShare)}. It will not follow the head when the head turns or nods. Weight the item to "${bone}".`,
+        { where: file, measured: roundBeside(headShare, minWeightShare), limit: minWeightShare, data: { signal: "head-follow", bone } })
     );
   }
   return findings;
@@ -490,7 +509,7 @@ export const skinDeformation: CheckDefinition = {
       const measurement = measureSkinDeformation(model.doc, config);
       if (!measurement) continue;
       if ("oversize" in measurement) {
-        oversize.push(`"${model.mainFile}" not measured (${workText(measurement.oversize)})`);
+        oversize.push(`"${model.mainFile}" not measured (${oversizeText(measurement.oversize, config)})`);
         continue;
       }
       if (measurement.vertices === 0) continue;
@@ -505,15 +524,23 @@ export const skinDeformation: CheckDefinition = {
   run: (ctx): Finding[] | CheckExecution => {
     const findings: Finding[] = [];
     const skipped: string[] = [];
+    let uncategorised = false;
     const config = ctx.manifest.skinDeformation;
     for (const model of ctx.models) {
       const measurement = measureSkinDeformation(model.doc, config);
       if (!measurement) continue;
       if ("oversize" in measurement) {
-        skipped.push(`"${model.mainFile}" has ${workText(measurement.oversize)} — skin deformation is measured up to ${workText(limitOf(config))}. Reduce the mesh or remove unused bones (the triangle limit for the category is far below this) and validate again.`);
+        skipped.push(`"${model.mainFile}" has ${oversizeText(measurement.oversize, config)} — skin deformation is measured up to ${workText(limitOf(config))}. Reduce the mesh or remove unused bones (the triangle limit for the category is far below this) and validate again.`);
         continue;
       }
       findings.push(...skinDeformationFindings(model.mainFile, measurement, config, ctx.category));
+      if (ctx.category === undefined && measurement.headShare !== null) uncategorised = true;
+    }
+    if (uncategorised) {
+      // the other signals need no category, so the check still runs; only this one is left out, and says so
+      const reason = `Can't check whether the item follows the head — the category is unknown, and only head items (${config.headFollow.categories.join(", ")}) are held to it. Pass --category (or metadata) to check it.`;
+      findings.push(finding(meta, "warning", reason, { data: { signal: "head-follow", reason: "category-unknown" } }));
+      skipped.push(reason);
     }
     if (skipped.length === 0) return findings;
     // the models that were measured keep their findings; the run says it did not see everything
@@ -521,6 +548,11 @@ export const skinDeformation: CheckDefinition = {
     return { status, coverage: "missing", findings, reason: skipped.join(" ") };
   }
 };
+
+/** What an oversize model holds. Over the primitive limit nothing else was counted, and the count stopped there. */
+function oversizeText(work: SkinWork, config: Config): string {
+  return work.primitives > config.maxPrimitives ? `more than ${config.maxPrimitives.toLocaleString("en-US")} mesh primitives` : workText(work);
+}
 
 function workText(work: SkinWork): string {
   const format = (value: number): string => value.toLocaleString("en-US");

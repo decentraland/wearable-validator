@@ -225,6 +225,10 @@ describe("skinning", () => {
       // a strip cuts each quad along the same diagonal as the list; a fan along the other
       if (draw === "strips") assert.deepEqual(edges(read.geometry!), edges(list));
     }
+    // rows joined into one strip by repeated indices: the triangles without area in between draw nothing and add no edge
+    const joined = readSkinnedGeometry(await new WebIO().readBinary(await riggedGlb({ draw: "joined-strip" })), rig)!;
+    assert.deepEqual(edges(joined), edges(list));
+    assert.equal(joined.triangles.length, list.triangles.length);
   });
 
   it("returns null for a model without a skinned mesh", async () => {
