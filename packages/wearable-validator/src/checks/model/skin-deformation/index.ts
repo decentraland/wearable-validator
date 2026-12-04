@@ -462,7 +462,7 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
     }
   }
   const { bone, categories, minWeightShare } = config.headFollow;
-  if (category !== undefined && categories.includes(category) && headShare !== null && headShare < minWeightShare) {
+  if (category && categories.includes(category) && headShare !== null && headShare < minWeightShare) {
     findings.push(
       finding(meta, "warning",
         `"${file}": this item is worn on the head (${category}), but only ${percentBeside(headShare, minWeightShare)} of its weight is on the head bone "${bone}" — expected at least ${percent(minWeightShare)}. It will not follow the head when the head turns or nods. Weight the item to "${bone}".`,
@@ -534,7 +534,7 @@ export const skinDeformation: CheckDefinition = {
         continue;
       }
       findings.push(...skinDeformationFindings(model.mainFile, measurement, config, ctx.category));
-      if (ctx.category === undefined && measurement.headShare !== null) uncategorised = true;
+      if (!ctx.category && measurement.headShare !== null) uncategorised = true;
     }
     if (uncategorised) {
       // the other signals need no category, so the check still runs; only this one is left out, and says so

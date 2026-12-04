@@ -147,7 +147,8 @@ function skinnedPrimitives(doc: Document, maxPrimitives: number): Walk {
       if (seen.has(key)) continue;
       seen.add(key);
       const [j0, w0, j1, w1] = attributes;
-      const sets: [Accessor, Accessor][] = j0 && w0 ? (j1 && w1 ? [[j0, w0], [j1, w1]] : [[j0, w0]]) : [];
+      // a skin without joints moves nothing, like a mesh without weights
+      const sets: [Accessor, Accessor][] = j0 && w0 && skin.listJoints().length > 0 ? (j1 && w1 ? [[j0, w0], [j1, w1]] : [[j0, w0]]) : [];
       walk.primitives.push({ node: name, skin, prim, position, sets, vertices });
     }
   }

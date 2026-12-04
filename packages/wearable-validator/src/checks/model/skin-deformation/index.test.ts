@@ -259,6 +259,15 @@ describe("skin-deformation (M-17)", () => {
       assert.deepEqual(signals(findings), ["error:bind-pose"]);
     });
 
+    it("warns about a skin without joints instead of throwing", async () => {
+      const io = new WebIO();
+      const doc = await io.readBinary(await riggedGlb());
+      const skin = doc.getRoot().listSkins()[0];
+      for (const joint of skin.listJoints()) skin.removeJoint(joint);
+      const result = await validate(await syntheticZip({ glb: await io.writeBinary(doc), category: "upper_body" }), { checks: ["skin-deformation"] });
+      assert.deepEqual(signals(found(result, "skin-deformation")), ["warning:unweighted"]);
+    });
+
     it("warns about a skinned mesh without joints or weights", async () => {
       const { result, findings } = await run({ noWeights: true });
       assert.deepEqual(signals(findings), ["warning:unweighted"]);
@@ -302,6 +311,11 @@ describe("skin-deformation (M-17)", () => {
     };
 
     it("still measures everything else and says the head signal was left out", async () => {
+      for (const category of [undefined, ""]) {
+        const execution = await skinDeformation.run(await context(category));
+        assert.ok(!Array.isArray(execution));
+        assert.equal(execution.coverage, "missing", JSON.stringify(category));
+      }
       const execution = await skinDeformation.run(await context(undefined));
       assert.ok(!Array.isArray(execution));
       assert.equal(execution.status, "warning");
