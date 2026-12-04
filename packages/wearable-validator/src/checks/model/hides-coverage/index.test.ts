@@ -17,14 +17,20 @@ const span = (from: number, to: number, options: SyntheticOptions = {}) =>
 const LEFT_HAND = AVATAR_BONE_NAMES.indexOf("Avatar_LeftHand");
 const RIGHT_FINGER = AVATAR_BONE_NAMES.indexOf("Avatar_RightHandIndex2");
 /** Exactly `perHand` vertices on each hand, the rest on the hips; `right: false` leaves the right hand's on the forearm. */
-function gloves(perHand: number, right = true): Promise<Uint8Array> {
+function gloves(perHand: number, right = true, options: SyntheticOptions = {}): Promise<Uint8Array> {
   const other = right ? RIGHT_FINGER : AVATAR_BONE_NAMES.indexOf("Avatar_RightForeArm");
-  return syntheticGlb({ triangles: Math.ceil((perHand * 2) / 3), skinData: { jointsByVertex: (v) => [v < perHand ? LEFT_HAND : v < perHand * 2 ? other : 0, 0, 0, 0] } });
+  return syntheticGlb({ standing: true, triangles: Math.ceil((perHand * 2) / 3), skinData: { jointsByVertex: (v) => [v < perHand ? LEFT_HAND : v < perHand * 2 ? other : 0, 0, 0, 0] }, ...options });
 }
 
-function item(category: string, hides: string[], glb: Uint8Array, representation: Record<string, unknown> = {}) {
+function item(category: string, hides: string[], glb: Uint8Array, representation: Record<string, unknown> = {}, data: Record<string, unknown> = {}) {
   const representations = [{ bodyShapes: [BodyShape.MALE, BodyShape.FEMALE], mainFile: "model.glb", contents: ["model.glb"], ...representation }];
-  return syntheticZip({ glb, manifest: { name: "Test", description: "synthetic", rarity: "common", data: { category, tags: [], hides, replaces: [], representations } } });
+  return syntheticZip({ glb, manifest: { name: "Test", description: "synthetic", rarity: "common", data: { category, tags: [], hides, replaces: [], representations, ...data } } });
+}
+
+/** The same item as catalyst entity metadata, where a missing removesDefaultHiding means the engine's default. */
+function entity(category: string, hides: string[], glb: Uint8Array, data: Record<string, unknown> = {}) {
+  const representations = [{ bodyShapes: [BodyShape.MALE, BodyShape.FEMALE], mainFile: "model.glb", contents: ["model.glb"] }];
+  return { files: new Map([["model.glb", glb]]), metadata: { data: { category, hides, replaces: [], tags: [], representations, ...data } } };
 }
 
 describe("hides-coverage (M-16)", () => {
@@ -55,7 +61,7 @@ describe("hides-coverage (M-16)", () => {
   });
 
   it("errors when a top hides the hands and models none", async () => {
-    const result = await validate(await item("upper_body", ["hands"], await syntheticGlb()), CHECK);
+    const result = await validate(await item("upper_body", ["hands"], await span(0.5, 0.85)), CHECK);
     const findings = found(result, "hides-coverage");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
@@ -91,6 +97,40 @@ describe("hides-coverage (M-16)", () => {
   it("errors on gloves one vertex short per hand", async () => {
     const result = await validate(await item("hands_wear", ["hands"], await gloves(minHandVertices - 1)), CHECK);
     assert.equal(status(result, "hides-coverage"), "failed");
+  });
+
+  it("judges a hand it cannot place by its weights alone, and never fails it on them", async () => {
+    // the skin leaves out the head bone, as an export of only the arm and hand chain would, so no hand can be placed
+    const partial: SyntheticOptions = { unskinnedBones: ["Avatar_Head"] };
+    const forearm = AVATAR_BONE_NAMES.indexOf("Avatar_LeftForeArm");
+    const rigid = await syntheticGlb({ standing: true, scale: 0.06, offset: [0.76, 1.33, 0], skinData: { joints: [forearm, 0, 0, 0] }, ...partial });
+    const unplaced = await validate(await item("hands_wear", ["hands"], rigid), CHECK);
+    assert.equal(status(unplaced, "hides-coverage"), "passed");
+    const short = await validate(await item("hands_wear", ["hands"], await gloves(minHandVertices - 1, true, partial)), CHECK);
+    assert.equal(status(short, "hides-coverage"), "passed");
+    const oneHanded = found(await validate(await item("hands_wear", ["hands"], await gloves(minHandVertices, false, { standing: true })), CHECK), "hides-coverage");
+    assert.match(oneHanded[0].message, /models no right hand/);
+  });
+
+  it("checks the hands the engine hides by default under an upper body, unless the item keeps them", async () => {
+    const top = await span(0.5, 0.85);
+    const defaulted = found(await validate(entity("upper_body", [], top), CHECK), "hides-coverage");
+    assert.equal(defaulted.length, 1);
+    assert.match(defaulted[0].message, /the engine hides them under an upper body/);
+    assert.match(defaulted[0].message, /Save the item again in the Builder/);
+    assert.doesNotMatch(defaulted[0].message, /unselect Hands/);
+    const kept = await validate(entity("upper_body", [], top, { removesDefaultHiding: ["hands"] }), CHECK);
+    assert.equal(status(kept, "hides-coverage"), "passed");
+    // a Builder manifest without the field gets what the Builder saves: hands kept
+    const manifest = await validate(await item("upper_body", [], top), CHECK);
+    assert.equal(status(manifest, "hides-coverage"), "passed");
+  });
+
+  it("checks the hands under a lower body that hides the upper body", async () => {
+    const jumpsuit = await syntheticGlb({ standing: true });
+    const findings = found(await validate(await item("lower_body", ["upper_body"], jumpsuit, {}, { removesDefaultHiding: [] }), CHECK), "hides-coverage");
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message, /models neither hand/);
   });
 
   it("warns when an upper body reaches the lower legs without hiding the lower body", async () => {

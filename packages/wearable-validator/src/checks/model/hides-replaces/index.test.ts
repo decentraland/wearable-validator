@@ -73,6 +73,20 @@ describe("hides-replaces (M-12)", () => {
     assert.deepEqual(findings[0].data?.missing, skinMustHide.filter((slot) => slot !== "hat"));
   });
 
+  it("reads the item's own category and the counts from a version's overrides", async () => {
+    const glb = await syntheticGlb();
+    const zip = (category: string, overrideHides: string[]) => syntheticZip({
+      glb,
+      manifest: { name: "Test", description: "synthetic", rarity: "common", data: { category, tags: [], hides: [], replaces: [], representations: [{ bodyShapes: [BodyShape.MALE, BodyShape.FEMALE], mainFile: "model.glb", contents: ["model.glb"], overrideHides }] } }
+    });
+    const self = found(await validate(await zip("hat", ["hat", "hair"]), CHECK), "hides-replaces");
+    assert.equal(self.length, 1);
+    assert.match(self[0].message, /own category "hat"/);
+    const skin = await validate(await zip("skin", skinMustHide), CHECK);
+    assert.equal(status(skin, "hides-replaces"), "passed");
+    assert.equal(skin.checks[0].measured, `hides ${skinMustHide.length} · replaces 0`);
+  });
+
   it("passes a plain wearable", async () => {
     const hat = await validate(await wearableZip({}, { hides: ["mask"] }), CHECK);
     assert.equal(status(hat, "hides-replaces"), "passed");

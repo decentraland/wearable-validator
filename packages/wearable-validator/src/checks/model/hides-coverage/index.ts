@@ -6,7 +6,7 @@
 import type { Document, Skin } from "@gltf-transform/core";
 import { extentOf } from "../../../logic/body-extent.js";
 import { colliderNodes, invert } from "../../../logic/gltf.js";
-import { hiddenBy } from "../../../logic/hides.js";
+import { hiddenBy, listsOf } from "../../../logic/hides.js";
 import { readVec4 } from "../../../logic/weights.js";
 import { wearableGeometryOnly } from "../../../logic/wearable-only.js";
 import { finding, type CheckDefinition, type CheckMeta, type Finding } from "../../../types.js";
@@ -57,11 +57,14 @@ function handPlace(skin: Skin, side: Side): HandPlace | null {
  * that knuckle, whatever bone moves them: a rigid foam hand skinned to the forearm counts. By skinning: vertices with
  * more than half of their weight on the hand's bones (the hand and its fingers), wherever they sit: an oversized glove
  * counts. A sleeve cuff ends at the wrist and blends into the forearm, so it counts for little in both.
- * Null when no mesh is skinned: there is nothing to tell hands from the rest.
+ * Null when no mesh is skinned: there is nothing to tell hands from the rest. A side is null when its place could not
+ * be found (the skin leaves out the head, a foot or the hand's knuckle, or has no bind matrices) and too few vertices
+ * are skinned to it: a rigid hand skinned to the forearm would read as none.
  */
-function handVertices(doc: Document, pastWrist: number, radius: number): Record<Side, number> | null {
+function handVertices(doc: Document, pastWrist: number, radius: number, minVertices: number): Record<Side, number | null> | null {
   const placed = { left: 0, right: 0 };
   const skinnedTo = { left: 0, right: 0 };
+  const located = { left: false, right: false };
   let skinned = false;
   const colliders = colliderNodes(doc);
   const vertex = [0, 0, 0];
@@ -70,6 +73,7 @@ function handVertices(doc: Document, pastWrist: number, radius: number): Record<
     const skin = node.getSkin();
     if (!mesh || !skin || colliders.has(node)) continue;
     const places = SIDES.map((side) => ({ side, place: handPlace(skin, side) }));
+    for (const { side, place } of places) if (place) located[side] = true;
     const boneSide = skin.listJoints().map((joint): Side | null => {
       const name = joint.getName();
       return name.startsWith(HAND_BONES.left) ? "left" : name.startsWith(HAND_BONES.right) ? "right" : null;
@@ -104,7 +108,12 @@ function handVertices(doc: Document, pastWrist: number, radius: number): Record<
       }
     }
   }
-  return skinned ? { left: Math.max(placed.left, skinnedTo.left), right: Math.max(placed.right, skinnedTo.right) } : null;
+  if (!skinned) return null;
+  const count = (side: Side): number | null => {
+    const larger = Math.max(placed[side], skinnedTo[side]);
+    return located[side] || larger >= minVertices ? larger : null;
+  };
+  return { left: count("left"), right: count("right") };
 }
 
 const share = (n: number): string => `${Math.round(n * 100)}%`;
@@ -115,7 +124,7 @@ export const hidesCoverage: CheckDefinition = {
   describe: "an item that hides the head or the hands covers them, and an upper body that reaches the lower legs hides the lower body.",
   explanation: "Hiding a body part removes it from the avatar. An item that hides the head has to be a head (a helmet that encloses it, a full mask): a hat or a top-head item that hides the head leaves the avatar headless. An item that hides the hands has to model both hands: a top or pants that hide the hands leave the arms ending at the wrist. And a long garment has to hide the slot it covers: a dress in the upper body slot that reaches the lower legs without hiding the lower body lets the pants or skirt the player wears poke through it.",
   fix: "In the Builder, open the item and go to Overrides. Under Base Body, unselect Head or Hands unless the model really replaces them: a head item has to reach from above the head bone down past it towards the neck, and a hands item needs both hands modelled, not one. For a dress, coat or jumpsuit that reaches the lower legs, select Lower body under Wearables (and model the legs it leaves visible), or shorten the garment.",
-  details: "For each body shape's model, reads what that version hides (its overrideHides when it has any, otherwise hides, plus replaces). Height is measured against the model's own skeleton in bind pose, from the feet (0%) to the head bone (100%; the neck is near 85%). Hiding the head fails unless the model spans hides.headCoverLine: its lowest point at or below it and its highest point above it. Hiding the hands fails unless each hand has at least hides.hand.minVertices vertices, counted two ways and taking the larger: vertices past the wrist (at least hides.hand.pastWrist of the way from the hand bone to the middle knuckle, and within hides.hand.radius of body height of that knuckle), whatever bone moves them, and vertices with more than half of their skin weight on that hand's bones (Avatar_LeftHand / Avatar_RightHand and their fingers). An upper_body whose lowest point is below hides.longUpperBodyLine and that does not hide lower_body warns. Skins are not checked: a skin replaces the whole avatar. A model whose meshes have no head and feet bones to measure against is not measured for height, and a model with no skinned mesh is not measured for hands.",
+  details: "For each body shape's model, reads what that version hides (its overrideHides when it has any, otherwise hides, plus replaces, plus the hands the engine hides by default under an upper_body or an item that hides upper_body, unless removesDefaultHiding lists hands; a Builder manifest without removesDefaultHiding gets the Builder's default, which keeps them). Height is measured against the model's own skeleton in bind pose, from the feet (0%) to the head bone (100%; the neck is near 85%). Hiding the head fails unless the model spans hides.headCoverLine: its lowest point at or below it and its highest point above it. Hiding the hands fails unless each hand has at least hides.hand.minVertices vertices, counted two ways and taking the larger: vertices past the wrist (at least hides.hand.pastWrist of the way from the hand bone to the middle knuckle, and within hides.hand.radius of body height of that knuckle), whatever bone moves them, and vertices with more than half of their skin weight on that hand's bones (Avatar_LeftHand / Avatar_RightHand and their fingers). An upper_body whose lowest point is below hides.longUpperBodyLine and that does not hide lower_body warns. Skins are not checked: a skin replaces the whole avatar. A model whose meshes have no head and feet bones to measure against is not measured for height, and a model with no skinned mesh is not measured for hands. A hand whose place cannot be found (the skin leaves out the head, a foot or the hand's middle knuckle, or has no inverse bind matrices) is judged only by its skin weights, and only a pass is reported from them: too few weighted vertices there can be a rigid hand skinned to the forearm.",
   categoryDependent: true,
   appliesTo: (ctx) => {
     const base = wearableGeometryOnly(ctx);
@@ -153,14 +162,22 @@ export const hidesCoverage: CheckDefinition = {
       }
 
       if (hidden.includes("hands")) {
-        const hands = handVertices(model.doc, hand.pastWrist, hand.radius);
-        const missing = hands ? SIDES.filter((side) => hands[side] < hand.minVertices) : [];
+        const hands = handVertices(model.doc, hand.pastWrist, hand.radius, hand.minVertices);
+        const missing = hands ? SIDES.filter((side) => hands[side] !== null && hands[side] < hand.minVertices) : [];
         if (hands && missing.length) {
           const what = missing.length === 2 ? "neither hand" : `no ${missing[0]} hand`;
-          const counts = `left hand ${hands.left}, right hand ${hands.right}`;
+          const counts = `left hand ${hands.left ?? "not measured"}, right hand ${hands.right ?? "not measured"}`;
+          const { hides, replaces } = listsOf(ctx.item, model.mainFile);
+          const listed = hides.includes("hands") || replaces.includes("hands");
+          const why = listed
+            ? "hides the hands"
+            : "is worn with the hands hidden: the engine hides them under an upper body, or an item that hides the upper body, unless the item keeps them (removesDefaultHiding),";
+          const remedy = listed
+            ? "In the Builder, under Overrides → Base Body, unselect Hands; keep it only if the model includes both hands, skinned to Avatar_LeftHand / Avatar_RightHand and their finger bones."
+            : "Save the item again in the Builder, which keeps the hands visible under an upper body, or model both hands, skinned to Avatar_LeftHand / Avatar_RightHand and their finger bones.";
           findings.push(finding(meta, "error",
-            `"${model.mainFile}" hides the hands but models ${what}: vertices at the hands are ${counts}, and each hand needs at least ${hand.minVertices}. Worn, the avatar's ${missing.length === 2 ? "arms end" : `${missing[0]} arm ends`} at the wrist. In the Builder, under Overrides → Base Body, unselect Hands; keep it only if the model includes both hands, skinned to Avatar_LeftHand / Avatar_RightHand and their finger bones.`,
-            { where: model.mainFile, measured: counts, limit: `≥ ${hand.minVertices} per hand`, data: { part: "hands", left: hands.left, right: hands.right } }));
+            `"${model.mainFile}" ${why} but models ${what}: vertices at the hands are ${counts}, and each hand needs at least ${hand.minVertices}. Worn, the avatar's ${missing.length === 2 ? "arms end" : `${missing[0]} arm ends`} at the wrist. ${remedy}`,
+            { where: model.mainFile, measured: counts, limit: `≥ ${hand.minVertices} per hand`, data: { part: "hands", left: hands.left ?? "not measured", right: hands.right ?? "not measured", byDefault: !listed } }));
         }
       }
 

@@ -338,6 +338,11 @@ function readEmbeddedManifest(files: Map<string, Uint8Array>): { kind: "wearable
   return undefined;
 }
 
+function builderDefaultHiding(category: string | undefined, hides: unknown): string[] {
+  const hidesUpperBody = Array.isArray(hides) && hides.includes("upper_body");
+  return category === "upper_body" || hidesUpperBody ? ["hands"] : [];
+}
+
 /** Builder wearable.json / emote.json — fields live either flat or under `data`. Tolerant by design. */
 function normalizeBuilderManifest(raw: Record<string, unknown>, kind: "wearable" | "emote"): NormalizedItem {
   // an emote.json may hold entity metadata, with the emote's data under emoteDataADR74 instead of data
@@ -351,6 +356,8 @@ function normalizeBuilderManifest(raw: Record<string, unknown>, kind: "wearable"
     tags: pick<string[]>("tags"),
     hides: pick<string[]>("hides"),
     replaces: pick<string[]>("replaces"),
+    // a manifest without it gets what the Builder saves on import: hands kept under an upper body
+    removesDefaultHiding: pick<string[]>("removesDefaultHiding") ?? builderDefaultHiding(pick<string>("category"), pick<string[]>("hides")),
     representations: pick<NormalizedItem["representations"]>("representations"),
     requiredPermissions: pick<string[]>("requiredPermissions"),
     springBones: pick<unknown>("springBones")
@@ -387,6 +394,7 @@ function normalizeEntityMetadata(raw: unknown): NormalizedItem {
     tags: strings(data.tags),
     hides: strings(data.hides),
     replaces: strings(data.replaces),
+    removesDefaultHiding: strings(data.removesDefaultHiding),
     representations: reps,
     thumbnailPath: string(meta.thumbnail),
     rarityImagePath: string(meta.image),
