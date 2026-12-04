@@ -31,6 +31,12 @@ export interface RiggedOptions {
   helpers?: Record<string, string>;
   /** More mesh nodes ("Band2", "Band3", …) that reuse the same mesh and skin: the same vertices drawn again. */
   copies?: number;
+  /** The band's primitive this many times in its one mesh, all made of the same accessors. */
+  primitiveCopies?: number;
+  /** Draw the band as one triangle strip per row of quads, or one triangle fan per quad, instead of one triangle list. */
+  draw?: "strips" | "fans";
+  /** Add a JOINTS_1 and WEIGHTS_1 of the wrong type (SCALAR): a damaged second set a reader must leave alone. */
+  scalarSecondSet?: boolean;
   /** A second mesh node, "Lining", with its own mesh (the same band, 1 cm behind) and, with "own-skin", its own skin listing the same joints: one skin per mesh, as some exporters write. */
   secondMesh?: "shared-skin" | "own-skin";
   /** Store the inverse bind matrices in an accessor of another type than MAT4: a damaged export. */
@@ -136,7 +142,30 @@ export async function riggedGlb(options: RiggedOptions = {}): Promise<Uint8Array
       prim.setAttribute("WEIGHTS_1", doc.createAccessor("WEIGHTS_1").setType("VEC4").setArray(new Float32Array(weights1)).setBuffer(buffer));
     }
   }
-  const mesh = doc.createMesh("Band").addPrimitive(prim);
+  if (options.scalarSecondSet) {
+    const vertexCount = positions.length / 3;
+    prim.setAttribute("JOINTS_1", doc.createAccessor("JOINTS_1").setType("SCALAR").setArray(new Uint16Array(vertexCount)).setBuffer(buffer));
+    prim.setAttribute("WEIGHTS_1", doc.createAccessor("WEIGHTS_1").setType("SCALAR").setArray(new Float32Array(vertexCount).fill(0.5)).setBuffer(buffer));
+  }
+  const mesh = doc.createMesh("Band");
+  if (options.draw) {
+    // the same quads: a strip per row walks its columns bottom, top, bottom, top; a fan per quad turns around its first corner
+    const pieces: number[][] = [];
+    for (let row = 0; row < rows - 1; row++) {
+      if (options.draw === "strips") pieces.push(Array.from({ length: columns * 2 }, (_, i) => (row + (i % 2)) * columns + Math.floor(i / 2)));
+      else for (let column = 0; column < columns - 1; column++) {
+        const a = row * columns + column;
+        pieces.push([a, a + 1, a + columns + 1, a + columns]);
+      }
+    }
+    pieces.forEach((piece, index) => {
+      const part = prim.clone().setMode(options.draw === "strips" ? 5 : 6);
+      mesh.addPrimitive(part.setIndices(doc.createAccessor(`indices_${index}`).setType("SCALAR").setArray(new Uint16Array(piece)).setBuffer(buffer)));
+    });
+  } else {
+    mesh.addPrimitive(prim);
+    for (let copy = 2; copy <= (options.primitiveCopies ?? 1); copy++) mesh.addPrimitive(prim.clone());
+  }
   const meshNode = doc.createNode("Band").setMesh(mesh);
   scene.addChild(meshNode);
 

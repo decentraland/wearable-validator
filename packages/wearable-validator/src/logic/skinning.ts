@@ -3,7 +3,7 @@
  * bones drive the mesh, and the file supplies weights, joint indices and inverse bind matrices. Bones are matched by
  * their position in the joint list, never by name. Shared by skin-deformation; the rig and the poses come from the manifest.
  */
-import type { Accessor, Document, Node, Primitive, Skin } from "@gltf-transform/core";
+import type { Accessor, Document, Mesh, Node, Primitive, Skin } from "@gltf-transform/core";
 import type { RigBone, SkinPose } from "../manifest/index.js";
 import { colliderNodes, IDENTITY, multiply } from "./gltf.js";
 import { readVec4 } from "./weights.js";
@@ -61,22 +61,50 @@ export interface SkinWork {
   vertices: number;
   triangles: number;
   joints: number;
+  /** Primitives looked at: every primitive of every distinct mesh and skin pair, before repeats are dropped. */
+  primitives: number;
 }
 
-/** One drawn piece of skinned geometry: a primitive under a skin. */
+/** One drawn piece of skinned geometry: a primitive under a skin, with the accessors that are read (the ones of the right type). */
 interface SkinnedPrimitive {
   node: string;
   skin: Skin;
   prim: Primitive;
-  weighted: boolean;
+  position: Accessor;
+  /** JOINTS_n and WEIGHTS_n pairs, both VEC4. Empty when the primitive carries no usable JOINTS_0 and WEIGHTS_0. */
+  sets: [Accessor, Accessor][];
+  /** The same for primitives that draw the same vertices (skin, positions, joints and weights) with other indices: those vertices are read once. */
+  vertices: string;
+}
+
+interface Walk {
+  /** Whether the model has a skinned mesh node at all. */
+  skinned: boolean;
+  primitives: SkinnedPrimitive[];
+  /** How many primitives were looked at; over `maxPrimitives` the walk stopped there. */
+  looked: number;
+  maxPrimitives: number;
+}
+
+const walks = new WeakMap<Document, Walk>();
+
+/** Triangles a primitive of this mode draws from `count` indices (or vertices): lists, strips and fans. */
+function triangleCount(mode: number, count: number): number {
+  if (mode === 4) return Math.floor(count / 3);
+  return mode === 5 || mode === 6 ? Math.max(0, count - 2) : 0;
 }
 
 /**
  * The skinned primitives a model draws (colliders excluded), each once. A skinned mesh ignores its node, so the same
  * mesh and skin on another node, or another primitive made of the same accessors, draws the same vertices again:
  * it is read once however many times the file repeats it.
+ *
+ * The walk itself is bounded: a mesh and skin pair seen before is skipped without opening its primitives, and the
+ * walk stops once it has looked at more than `maxPrimitives`. It is kept per document, so every caller shares it.
  */
-function skinnedPrimitives(doc: Document): SkinnedPrimitive[] | null {
+function skinnedPrimitives(doc: Document, maxPrimitives: number): Walk {
+  const known = walks.get(doc);
+  if (known && known.maxPrimitives === maxPrimitives) return known;
   const colliders = colliderNodes(doc);
   const ids = new Map<object, number>();
   const idOf = (thing: object | null): number => {
@@ -88,16 +116,23 @@ function skinnedPrimitives(doc: Document): SkinnedPrimitive[] | null {
     }
     return id;
   };
+  const pairs = new Map<Mesh, Set<Skin>>();
   const seen = new Set<string>();
-  const out: SkinnedPrimitive[] = [];
-  let skinned = false;
+  const walk: Walk = { skinned: false, primitives: [], looked: 0, maxPrimitives };
   for (const node of doc.getRoot().listNodes()) {
     const mesh = node.getMesh();
     const skin = node.getSkin();
     if (!mesh || !skin || colliders.has(node)) continue;
-    skinned = true;
+    walk.skinned = true;
+    const skins = pairs.get(mesh);
+    if (skins?.has(skin)) continue;
+    if (skins) skins.add(skin);
+    else pairs.set(mesh, new Set([skin]));
+    const primitives = mesh.listPrimitives();
+    walk.looked += primitives.length;
+    if (walk.looked > maxPrimitives) break;
     const name = node.getName() || mesh.getName() || "mesh";
-    for (const prim of mesh.listPrimitives()) {
+    for (const prim of primitives) {
       const position = prim.getAttribute("POSITION");
       // glTF allows nothing else; another type would be read past each element
       if (!position || position.getType() !== "VEC3") continue;
@@ -105,32 +140,41 @@ function skinnedPrimitives(doc: Document): SkinnedPrimitive[] | null {
         const accessor = prim.getAttribute(semantic);
         return accessor && accessor.getType() === "VEC4" ? accessor : null;
       });
-      const key = [skin, position, ...attributes, prim.getIndices()].map(idOf).concat(prim.getMode()).join(",");
+      const vertices = [skin, position, ...attributes].map(idOf).join(",");
+      const key = `${vertices},${idOf(prim.getIndices())},${prim.getMode()}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ node: name, skin, prim, weighted: attributes[0] !== null && attributes[1] !== null });
+      const [j0, w0, j1, w1] = attributes;
+      const sets: [Accessor, Accessor][] = j0 && w0 ? (j1 && w1 ? [[j0, w0], [j1, w1]] : [[j0, w0]]) : [];
+      walk.primitives.push({ node: name, skin, prim, position, sets, vertices });
     }
   }
-  return skinned ? out : null;
+  walks.set(doc, walk);
+  return walk;
 }
 
-function countWork(primitives: SkinnedPrimitive[]): SkinWork {
-  const work = { vertices: 0, triangles: 0, joints: 0 };
+function countWork(walk: Walk): SkinWork {
+  const work = { vertices: 0, triangles: 0, joints: 0, primitives: walk.looked };
   const skins = new Set<Skin>();
-  for (const { skin, prim, weighted } of primitives) {
-    if (!weighted) continue;
-    const count = prim.getAttribute("POSITION")!.getCount();
-    work.vertices += count;
-    if (prim.getMode() === 4) work.triangles += Math.floor((prim.getIndices()?.getCount() ?? count) / 3);
+  const counted = new Set<string>();
+  for (const { skin, prim, position, sets, vertices } of walk.primitives) {
+    if (sets.length === 0) continue;
+    const count = position.getCount();
+    if (!counted.has(vertices)) work.vertices += count;
+    counted.add(vertices);
+    work.triangles += triangleCount(prim.getMode(), prim.getIndices()?.getCount() ?? count);
     if (!skins.has(skin)) work.joints += skin.listJoints().length;
     skins.add(skin);
   }
   return work;
 }
 
-/** Whether the model draws any skinned mesh that is not a collider. */
+/** Whether the model draws any skinned mesh that is not a collider. It looks at nodes only, never at their primitives. */
 export function hasSkinnedPrimitive(doc: Document): boolean {
-  return skinnedPrimitives(doc) !== null;
+  const known = walks.get(doc);
+  if (known) return known.skinned;
+  const colliders = colliderNodes(doc);
+  return doc.getRoot().listNodes().some((node) => node.getMesh() !== null && node.getSkin() !== null && !colliders.has(node));
 }
 
 /** Reads every skinned triangle mesh (colliders excluded) into one geometry. null when the model has no skinned mesh. */
@@ -143,14 +187,15 @@ export function readSkinnedGeometry(doc: Document, rig: RigBone[]): SkinnedGeome
  * null when the model has no skinned mesh.
  */
 export function readSkinnedGeometryWithin(doc: Document, rig: RigBone[], limit?: SkinWork): { work: SkinWork; geometry: SkinnedGeometry | null } | null {
-  const primitives = skinnedPrimitives(doc);
-  if (!primitives) return null;
-  const work = countWork(primitives);
-  const over = limit && (work.vertices > limit.vertices || work.triangles > limit.triangles || work.joints > limit.joints);
-  return { work, geometry: over ? null : readPrimitives(primitives, work, rig) };
+  const walk = skinnedPrimitives(doc, limit?.primitives ?? Infinity);
+  if (!walk.skinned) return null;
+  const work = countWork(walk);
+  const over = limit && (work.primitives > limit.primitives || work.vertices > limit.vertices || work.triangles > limit.triangles || work.joints > limit.joints);
+  return { work, geometry: over ? null : readPrimitives(walk.primitives, work, rig) };
 }
 
 function readPrimitives(primitives: SkinnedPrimitive[], work: SkinWork, rig: RigBone[]): SkinnedGeometry {
+  // every count was checked against the limits before this is called
   const total = work.vertices;
   const positions = new Float32Array(total * 3);
   const influences = new Uint32Array(total * 4);
@@ -165,21 +210,20 @@ function readPrimitives(primitives: SkinnedPrimitive[], work: SkinWork, rig: Rig
   let next = 0;
   const element = [0, 0, 0];
   const jointElement = [0, 0, 0, 0];
-  for (const { node, skin, prim, weighted } of primitives) {
-    if (!weighted) {
+  const bases = new Map<string, number>();
+  for (const { node, skin, prim, position, sets, vertices } of primitives) {
+    if (sets.length === 0) {
       unweighted.add(node);
       continue;
     }
     const range = ranges.get(skin) ?? readJoints(skin, rig, joints);
     ranges.set(skin, range);
-    const position = prim.getAttribute("POSITION")!;
-    const sets: [Accessor, Accessor][] = [[prim.getAttribute("JOINTS_0")!, prim.getAttribute("WEIGHTS_0")!]];
-    const j1 = prim.getAttribute("JOINTS_1");
-    const w1 = prim.getAttribute("WEIGHTS_1");
-    if (j1 && w1) sets.push([j1, w1]);
-    const base = next;
     const count = position.getCount();
-    for (let v = 0; v < count; v++) {
+    // vertices another primitive already brought in are only indexed again
+    const known = bases.get(vertices);
+    const base = known ?? next;
+    bases.set(vertices, base);
+    for (let v = 0; known === undefined && v < count; v++) {
       position.getElement(v, element);
       positions.set(element, next * 3);
       const pairs: [number, number][] = [];
@@ -205,15 +249,20 @@ function readPrimitives(primitives: SkinnedPrimitive[], work: SkinWork, rig: Rig
       next++;
     }
     const last = parts[parts.length - 1];
-    if (last && last.node === node && last.end === base) last.end = next;
+    if (known !== undefined) {
+      // nothing new to name
+    } else if (last && last.node === node && last.end === base) last.end = next;
     else if (next > base) parts.push({ node, start: base, end: next });
-    if (prim.getMode() !== 4) continue;
+    const mode = prim.getMode();
     const indices = prim.getIndices();
     const indexCount = indices ? indices.getCount() : count;
-    for (let i = 0; i + 2 < indexCount; i += 3) {
-      const a = indices ? indices.getScalar(i) : i;
-      const b = indices ? indices.getScalar(i + 1) : i + 1;
-      const c = indices ? indices.getScalar(i + 2) : i + 2;
+    const at = (i: number): number => (indices ? indices.getScalar(i) : i);
+    const drawn = triangleCount(mode, indexCount);
+    for (let t = 0; t < drawn; t++) {
+      // a list takes three indices a triangle; a strip the next three in a row; a fan the first and the next two
+      const a = at(mode === 4 ? t * 3 : mode === 5 ? t : 0);
+      const b = at(mode === 4 ? t * 3 + 1 : t + 1);
+      const c = at(mode === 4 ? t * 3 + 2 : t + 2);
       if (a >= 0 && b >= 0 && c >= 0 && a < count && b < count && c < count) {
         triangles[triangleEnd++] = base + a;
         triangles[triangleEnd++] = base + b;

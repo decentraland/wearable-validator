@@ -5,7 +5,7 @@ import { cleanWeights, riggedGlb } from "#test/helpers/rigged.js";
 import { syntheticGlb } from "#test/helpers/synthetic.js";
 import { transformPoint } from "./gltf.js";
 import { manifest } from "../manifest/index.js";
-import { poseDeltas, readSkinnedGeometry, readSkinnedGeometryWithin, skinPositions } from "./skinning.js";
+import { hasSkinnedPrimitive, poseDeltas, readSkinnedGeometry, readSkinnedGeometryWithin, skinPositions } from "./skinning.js";
 
 const { rig, poses } = manifest.skinDeformation;
 const pose = (name: string) => poses.find((p) => p.name === name)!;
@@ -151,8 +151,8 @@ describe("skinning", () => {
 
   it("counts triangles and joints before reading, and reads nothing over the limit", async () => {
     const doc = await new WebIO().readBinary(await riggedGlb({ secondMesh: "own-skin", helpers: { Tail: "Avatar_Hips" } }));
-    const within = readSkinnedGeometryWithin(doc, rig, { vertices: 1e6, triangles: 1e6, joints: 1e6 })!;
-    assert.deepEqual(within.work, { vertices: 2 * 49 * 9, triangles: 2 * 48 * 8 * 2, joints: 2 * (rig.length + 1) });
+    const within = readSkinnedGeometryWithin(doc, rig, { vertices: 1e6, triangles: 1e6, joints: 1e6, primitives: 1e6 })!;
+    assert.deepEqual(within.work, { vertices: 2 * 49 * 9, triangles: 2 * 48 * 8 * 2, joints: 2 * (rig.length + 1), primitives: 2 });
     assert.ok(within.geometry);
     assert.equal(readSkinnedGeometryWithin(doc, rig, { ...within.work, triangles: within.work.triangles - 1 })!.geometry, null);
     assert.equal(readSkinnedGeometryWithin(doc, rig, { ...within.work, joints: within.work.joints - 1 })!.geometry, null);
@@ -177,6 +177,54 @@ describe("skinning", () => {
     const helper = geometry.joints[rig.length];
     assert.equal(geometry.joints[helper.carrierJoint!].name, "Avatar_Head");
     assert.equal(helper.nameOffset, geometry.joints[helper.carrierJoint!].nameOffset);
+  });
+
+  it("opens a mesh's primitives once, however many nodes draw it and however many copies it holds", async () => {
+    // 3,000 copies of one primitive in one mesh, drawn by 3,000 nodes with one skin: 9 million pairs if every node opened every primitive
+    const doc = await new WebIO().readBinary(await riggedGlb({ copies: 3000, primitiveCopies: 3000 }));
+    const started = performance.now();
+    assert.equal(hasSkinnedPrimitive(doc), true);
+    const read = readSkinnedGeometryWithin(doc, rig, { vertices: 1e6, triangles: 1e6, joints: 1e6, primitives: 1e4 })!;
+    assert.ok(performance.now() - started < 5000, "finding the primitives took over 5 s");
+    assert.equal(read.work.primitives, 3000);
+    assert.equal(read.work.vertices, 49 * 9);
+    assert.equal(read.geometry!.vertexCount, 49 * 9);
+  });
+
+  it("stops looking once a model holds more primitives than the limit, and reads nothing", async () => {
+    const doc = await new WebIO().readBinary(await riggedGlb({ primitiveCopies: 50 }));
+    const read = readSkinnedGeometryWithin(doc, rig, { vertices: 1e6, triangles: 1e6, joints: 1e6, primitives: 49 })!;
+    assert.equal(read.geometry, null);
+    assert.equal(read.work.primitives, 50);
+  });
+
+  it("leaves a second influence set of the wrong type alone", async () => {
+    const clean = readSkinnedGeometry(await new WebIO().readBinary(await riggedGlb()), rig)!;
+    const damaged = readSkinnedGeometry(await new WebIO().readBinary(await riggedGlb({ scalarSecondSet: true })), rig)!;
+    assert.deepEqual(damaged.weights, clean.weights);
+    assert.deepEqual(damaged.influences, clean.influences);
+    assert.equal(damaged.invalidInfluences, 0);
+  });
+
+  it("reads triangle strips and fans as the triangles they draw", async () => {
+    const edges = (geometry: { triangles: Uint32Array }): Set<string> => {
+      const out = new Set<string>();
+      for (let t = 0; t < geometry.triangles.length; t += 3) {
+        const [a, b, c] = geometry.triangles.subarray(t, t + 3);
+        for (const [x, y] of [[a, b], [b, c], [c, a]]) out.add(x < y ? `${x}-${y}` : `${y}-${x}`);
+      }
+      return out;
+    };
+    const list = readSkinnedGeometry(await new WebIO().readBinary(await riggedGlb()), rig)!;
+    for (const draw of ["strips", "fans"] as const) {
+      const doc = await new WebIO().readBinary(await riggedGlb({ draw }));
+      const read = readSkinnedGeometryWithin(doc, rig)!;
+      assert.equal(read.work.triangles, 48 * 8 * 2, draw);
+      assert.equal(read.geometry!.vertexCount, 49 * 9, `${draw}: the pieces share their vertices`);
+      assert.equal(read.geometry!.triangles.length, list.triangles.length, draw);
+      // a strip cuts each quad along the same diagonal as the list; a fan along the other
+      if (draw === "strips") assert.deepEqual(edges(read.geometry!), edges(list));
+    }
   });
 
   it("returns null for a model without a skinned mesh", async () => {

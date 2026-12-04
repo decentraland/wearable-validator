@@ -232,6 +232,8 @@ function measureSymmetry(bind: Float32Array, weights: Map<string, number>[], mov
     const x = bind[v * 3];
     const y = bind[v * 3 + 1];
     const z = bind[v * 3 + 2];
+    // a vertex left out as moved takes no part; its mirror still counts as off-centre and finds no pair, which can
+    // only lower the share of pairs (and with it a symmetry finding), never raise one
     if (moved[v] || Math.abs(x) < config.centreBandMeters) continue;
     offCentre++;
     let mirror = -1;
@@ -337,7 +339,7 @@ const measured = new WeakMap<Document, { config: Config; measurement: SkinMeasur
 export function measureSkinDeformation(doc: Document, config: Config): SkinMeasurement | SkinOversize | null {
   const known = measured.get(doc);
   if (known && known.config === config) return known.measurement;
-  const read = readSkinnedGeometryWithin(doc, config.rig, { vertices: config.maxVertices, triangles: config.maxTriangles, joints: config.maxJoints });
+  const read = readSkinnedGeometryWithin(doc, config.rig, limitOf(config));
   let measurement: SkinMeasurement | SkinOversize | null = null;
   if (read) measurement = read.geometry ? measureGeometry(read.geometry, config) : { oversize: read.work };
   measured.set(doc, { config, measurement });
@@ -461,7 +463,7 @@ const DETAILS = ((config: Config): string => {
     `Mirrored vertex pairs with different weights on a mesh that is the same on both sides: ${percent(symmetry.warnShare)} warns, ${percent(symmetry.errorShare)} fails.`,
     `Edges that stretch in standard poses: ${stretch.localMinEdges} edges growing by ${stretch.localGrowthMeters} m or more with the arms, head or torso moved warn; ${percent(stretch.grossEdgeShare)} of all edges growing by ${stretch.grossGrowthMeters} m or more fails there, and warns with the legs moved, where skirts stretch by design.`,
     `For head items, the share of weight on the head bone: under ${percent(headFollow.minWeightShare)} warns.`,
-    `A model with more than ${config.maxVertices.toLocaleString("en-US")} skinned vertices, ${config.maxTriangles.toLocaleString("en-US")} skinned triangles or ${config.maxJoints.toLocaleString("en-US")} joints is not measured.`
+    `A model with more than ${config.maxVertices.toLocaleString("en-US")} skinned vertices, ${config.maxTriangles.toLocaleString("en-US")} skinned triangles, ${config.maxJoints.toLocaleString("en-US")} joints or ${config.maxPrimitives.toLocaleString("en-US")} mesh primitives is not measured.`
   ].join(" ");
 })(manifest.skinDeformation);
 
@@ -508,7 +510,7 @@ export const skinDeformation: CheckDefinition = {
       const measurement = measureSkinDeformation(model.doc, config);
       if (!measurement) continue;
       if ("oversize" in measurement) {
-        skipped.push(`"${model.mainFile}" has ${workText(measurement.oversize)} — skin deformation is measured up to ${workText({ vertices: config.maxVertices, triangles: config.maxTriangles, joints: config.maxJoints })}. Reduce the mesh or remove unused bones (the triangle limit for the category is far below this) and validate again.`);
+        skipped.push(`"${model.mainFile}" has ${workText(measurement.oversize)} — skin deformation is measured up to ${workText(limitOf(config))}. Reduce the mesh or remove unused bones (the triangle limit for the category is far below this) and validate again.`);
         continue;
       }
       findings.push(...skinDeformationFindings(model.mainFile, measurement, config, ctx.category));
@@ -522,5 +524,9 @@ export const skinDeformation: CheckDefinition = {
 
 function workText(work: SkinWork): string {
   const format = (value: number): string => value.toLocaleString("en-US");
-  return `${format(work.vertices)} skinned vertices, ${format(work.triangles)} triangles and ${format(work.joints)} joints`;
+  return `${format(work.vertices)} skinned vertices, ${format(work.triangles)} triangles and ${format(work.joints)} joints in ${format(work.primitives)} mesh ${work.primitives === 1 ? "primitive" : "primitives"}`;
+}
+
+function limitOf(config: Config): SkinWork {
+  return { vertices: config.maxVertices, triangles: config.maxTriangles, joints: config.maxJoints, primitives: config.maxPrimitives };
 }

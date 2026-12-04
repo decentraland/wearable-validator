@@ -336,6 +336,7 @@
     "maxVertices": 100000,
     "maxTriangles": 200000,
     "maxJoints": 5000,
+    "maxPrimitives": 10000,
     "bindPoseToleranceMeters": 0.01,
     "offsetMatchMeters": 0.0001,
     "jointOrder": { "errorShare": 0.1 },

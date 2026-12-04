@@ -173,6 +173,12 @@ export interface Manifest {
     maxTriangles: number;
     maxJoints: number;
     /**
+     * Mesh primitives the rule looks at while finding what to read: every primitive of every distinct mesh and skin
+     * pair, repeats included. Above it the check is skipped the same way. A primitive holds at least one triangle, so
+     * no item within a triangle limit comes near it.
+     */
+    maxPrimitives: number;
+    /**
      * How far a vertex on joints that are in place may sit from where the mesh as a whole lands before the binding
      * counts as distorted. No approved model moves such a vertex by 0.0005 m. An armature scaled as a whole moves
      * everything together and is not distortion.

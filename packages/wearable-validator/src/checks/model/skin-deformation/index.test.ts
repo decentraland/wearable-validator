@@ -279,8 +279,8 @@ describe("skin-deformation (M-17)", () => {
       assert.equal(execution.status, "skipped");
       assert.equal(execution.coverage, "missing");
       assert.deepEqual(execution.findings, []);
-      assert.match(execution.reason ?? "", /"model.glb" has 441 skinned vertices, 768 triangles and 62 joints — skin deformation is measured up to 100 skinned vertices/);
-      assert.equal(skinDeformation.measure?.(context), '"model.glb" not measured (441 skinned vertices, 768 triangles and 62 joints)');
+      assert.match(execution.reason ?? "", /"model.glb" has 441 skinned vertices, 768 triangles and 62 joints in 1 mesh primitive — skin deformation is measured up to 100 skinned vertices/);
+      assert.equal(skinDeformation.measure?.(context), '"model.glb" not measured (441 skinned vertices, 768 triangles and 62 joints in 1 mesh primitive)');
     });
 
     it("skips only the model over the limit and keeps the findings of the others", async () => {
@@ -423,6 +423,11 @@ describe("skin-deformation (M-17)", () => {
     it("accepts a skirt split between the two legs along one seam", async () => {
       const { findings } = await run({ height: 0.6, weights: (x) => ({ [x >= 0 ? "Avatar_LeftUpLeg" : "Avatar_RightUpLeg"]: 1 }) });
       assert.deepEqual(findings, []);
+    });
+
+    it("measures stretch on a mesh drawn as triangle strips, as on a triangle list", async () => {
+      const { findings } = await run({ draw: "strips", weights: (x, y) => (x === 0 && y < 1.42 ? { Avatar_LeftArm: 1 } : undefined) });
+      assert.deepEqual(signals(findings), ["warning:spike"]);
     });
 
     it("keeps quiet about clean weights blended across the shoulder", async () => {
