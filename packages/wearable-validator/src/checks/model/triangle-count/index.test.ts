@@ -114,9 +114,26 @@ describe("triangle-count (M-01)", () => {
       assert.equal(finding?.limit, skin, `hiding ${hides.join(", ") || "nothing"}`);
       assert.match(finding.message, new RegExp(`over the limit of ${skin} for skin;`));
     }
+    assert.doesNotMatch(found(await validate(await wearableZip({ triangles: skin * 1.5 }, { category: "skin", hides: accessories }), { checks: ["triangle-count"] }), "triangle-count")[0].message, /hide more slots/);
     // hiding the head never caps a skin at the helmet limit
     const head = await validate(await wearableZip({ triangles: 4500 }, { category: "skin", hides: ["head"] }), { checks: ["triangle-count"] });
     assert.equal(status(head, "triangle-count"), "passed");
+  });
+
+  it("holds a skin to its own budget when a representation's overrideHides list the head", async () => {
+    const skin = manifest.triangles.perCategory.skin;
+    const representations = [{ bodyShapes: ["urn:decentraland:off-chain:base-avatars:BaseMale"], mainFile: "model.glb", contents: ["model.glb"], overrideHides: ["head"] }];
+    const result = await validate(await wearableZip({ triangles: skin - 500 }, { category: "skin", hides: [], representations }), { checks: ["triangle-count"] });
+    assert.equal(status(result, "triangle-count"), "passed");
+  });
+
+  it("warns on a skin within the margin over its own budget", async () => {
+    const skin = manifest.triangles.perCategory.skin;
+    const tolerated = skin + Math.floor(skin * manifest.triangles.warningMarginRatio);
+    const [warning] = found(await validate(await wearableZip({ triangles: skin + 300 }, { category: "skin", hides: ["head"] }), { checks: ["triangle-count"] }), "triangle-count");
+    assert.equal(warning.severity, "warning");
+    assert.deepEqual([warning.limit, warning.data?.tolerated], [skin, tolerated]);
+    assert.match(warning.message, new RegExp(`over the limit of ${skin} for skin\\. Up to`));
   });
 
   it("warns on TRIANGLE_STRIP/FAN primitives", async () => {

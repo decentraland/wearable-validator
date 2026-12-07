@@ -37,8 +37,8 @@ export const triangleCount: CheckDefinition = {
   ...meta,
   title: "Triangle count",
   describe: "Triangle count stays within the per-category budget, including hidden-slot pooling.",
-  explanation: `Each category has a triangle budget (for example 1,500 for upper body, 500 for eyewear). Hiding other categories adds their budget to yours: hiding the base hands adds 500, and an item that hides the whole head may reach 4,000. A skin keeps its own budget (5,000) whatever it hides. Up to ${TOLERATED}% over the budget is a warning; more than that is rejected.`,
-  fix: "Reduce geometry in Blender: add a Decimate modifier, delete faces that are never visible (inside the body), and merge tiny details into textures. Hiding other slots adds their budget to yours.",
+  explanation: `Each category has a triangle budget (for example 1,500 for upper body, 500 for eyewear). Hiding other categories adds their budget to yours: hiding the base hands adds 500, and an item that hides the whole head may reach 4,000. A skin keeps its own budget (${manifest.triangles.perCategory.skin.toLocaleString("en")}) whatever it hides. Up to ${TOLERATED}% over the budget is a warning; more than that is rejected.`,
+  fix: "Reduce geometry in Blender: add a Decimate modifier, delete faces that are never visible (inside the body), and merge tiny details into textures. Hiding other slots adds their budget to yours, except for skins.",
   details: "Counts triangles per representation from the mesh data (indices ÷ 3; collider nodes excluded) and compares against the effective budget: the category's base plus every hidden slot's budget, the hidden slots being the representation's overrideHides when it sets them, else the item's hides. Hiding the base hands adds 500; hiding the head counts as hiding every head slot; a helmet, or anything hiding the head, tops out at 4,000. A skin is held to its own budget whatever it hides. A count over the budget by at most triangles.warningMarginRatio of it (rounded down) warns; above that it fails.",
   categoryDependent: true,
   appliesTo: wearableGeometryOnly,
@@ -66,7 +66,7 @@ export const triangleCount: CheckDefinition = {
           finding(meta, within ? "warning" : "error",
             within
               ? `"${model.mainFile}" has ${total} triangles, ${over}% over the limit of ${limit}${pooled}. Up to ${tolerated}% over (${limit + margin}) is accepted with a warning; trim geometry to stay within the budget.`
-              : `"${model.mainFile}" has ${total} triangles, ${over}% over the limit of ${limit}${pooled}; up to ${tolerated}% over (${limit + margin}) is accepted. Remove geometry, or hide more slots to pool their budgets.`,
+              : `"${model.mainFile}" has ${total} triangles, ${over}% over the limit of ${limit}${pooled}; up to ${tolerated}% over (${limit + margin}) is accepted. ${category === "skin" ? "Remove geometry." : "Remove geometry, or hide more slots to pool their budgets."}`,
             { where: model.mainFile, measured: total, limit, data: { category, hides: [...hides], tolerated: limit + margin } })
         );
       }
