@@ -334,7 +334,7 @@ export function fileSizeLimit(itemType: "wearable" | "emote", category?: string)
  */
 export function effectiveTriangleLimit(category: string, hides: string[] = []): number {
   const { perCategory, hiddenHandsBudget, headSlots, hiddenHeadLimit } = manifest.triangles;
-  if (category === "skin") return perCategory.skin ?? manifest.triangles.default;
+  if (category === "skin") hides = [];
   const hidesHead = hides.includes("head");
   const hidden = new Set(hidesHead ? [...hides, ...headSlots] : hides);
   hidden.delete(category);
