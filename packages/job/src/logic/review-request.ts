@@ -47,7 +47,7 @@ export class InvalidReviewRequest extends Error {}
 // Builder ids are UUIDs; stored contents are content-addressed hashes (CIDs)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HASH = /^[A-Za-z0-9]{1,128}$/;
-const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]{8,20}$/;
+export const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]{8,20}$/;
 const SLACK_TS = /^\d{1,12}\.\d{1,8}$/;
 export const MAX_ITEMS = 50;
 // the rule book's own cap on an item's entries; the download size cap bounds the bytes

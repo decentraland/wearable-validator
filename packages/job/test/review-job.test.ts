@@ -421,9 +421,10 @@ interface SlackCall {
 
 /**
  * Slack's Web API: records every call; `refuse` makes every chat call answer ok: false, `stalls` times out that many
- * upload requests, a reply to `goneThread` answers thread_not_found. The channel's id is C0123456789.
+ * upload requests, a reply to `thread.ts` answers `thread.error`, and `failDelete` refuses chat.delete. The channel's
+ * id is C0123456789.
  */
-function fakeSlack(refuse = false, stalls = 0, goneThread?: string) {
+function fakeSlack(refuse = false, stalls = 0, thread?: { ts: string; error: string }, failDelete = false) {
   const calls: SlackCall[] = [];
   let files = 0;
   let stalled = 0;
@@ -436,7 +437,8 @@ function fakeSlack(refuse = false, stalls = 0, goneThread?: string) {
     calls.push({ method, body });
     if (method === "files.getUploadURLExternal" && stalled++ < stalls) throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
     if (refuse && method.startsWith("chat.")) return Response.json({ ok: false, error: "not_in_channel" });
-    if (method === "chat.postMessage" && goneThread && body.thread_ts === goneThread) return Response.json({ ok: false, error: "thread_not_found" });
+    if (method === "chat.postMessage" && thread && body.thread_ts === thread.ts) return Response.json({ ok: false, error: thread.error });
+    if (method === "chat.delete" && failDelete) return Response.json({ ok: false, error: "cant_delete_message" });
     if (method === "files.getUploadURLExternal") return Response.json({ ok: true, upload_url: `https://files.slack.com/upload/${++files}`, file_id: `F${files}` });
     if (method === "chat.postMessage") return Response.json({ ok: true, channel: "C0123456789", ts: `1700000000.00000${calls.filter((call) => call.method === method).length}` });
     // the share has landed: its message is in the channel
@@ -594,8 +596,60 @@ describe("Slack", () => {
       assert.ok(!chat.some((call) => call.method === "chat.delete"));
     });
 
+    for (const error of ["thread_not_found", "cannot_reply_to_message", "message_not_found"]) {
+      it(`falls back to a message of its own when Slack refuses the reply in the review thread (${error})`, async () => {
+        const slack = fakeSlack(false, 0, { ts: ROOT, error });
+        const builder = fakeBuilder([clean, heavy]);
+        const { reviewJob } = await job(builder, [], slack.fetch);
+        assert.equal(await reviewJob.process(message(inThread())), "delete");
+        const chat = posted(slack.calls);
+        assert.deepEqual(chat.slice(0, 2).map((call) => [call.method, call.body.thread_ts]), [
+          ["chat.postMessage", ROOT],
+          ["chat.postMessage", undefined]
+        ]);
+        assert.equal(builder.posts.length, 1);
+      });
+    }
+
+    it("does not repeat a post that a configuration error would refuse again", async () => {
+      const slack = fakeSlack(false, 0, { ts: ROOT, error: "not_in_channel" });
+      const builder = fakeBuilder([clean, heavy]);
+      const { reviewJob } = await job(builder, [], slack.fetch);
+      assert.equal(await reviewJob.process(message(inThread())), "delete");
+      assert.deepEqual(posted(slack.calls).filter((call) => call.method === "chat.postMessage").map((call) => call.body.thread_ts), [ROOT]);
+      assert.equal(builder.posts.length, 1, "Slack never decides the job");
+    });
+
+    it("replies in the review thread directly when SLACK_CHANNEL is its channel's id", async () => {
+      const slack = fakeSlack();
+      const config = createConfigComponent({ SLACK_BOT_TOKEN: "xoxb-test", SLACK_CHANNEL: "C0123456789" });
+      const component = await createSlackComponent({ config, logs: silentLogs(), fetch: slack.fetch });
+      const run = await component.collectionStarted(parseReviewRequest(envelope(request([item(clean, ITEMS[0])], { slack: { channel: "C0123456789", threadTs: ROOT } }))));
+      assert.deepEqual(posted(slack.calls).map((call) => [call.method, call.body.thread_ts]), [["chat.postMessage", ROOT]]);
+      assert.deepEqual(run, { message: "1700000000.000001", thread: ROOT });
+    });
+
+    it("still posts a message of its own when the reply that went astray cannot be removed", async () => {
+      const slack = fakeSlack(false, 0, undefined, true);
+      const { reviewJob } = await job(fakeBuilder([clean, heavy]), [], slack.fetch);
+      assert.equal(await reviewJob.process(message(inThread("C999999999"))), "delete");
+      assert.deepEqual(posted(slack.calls).slice(0, 3).map((call) => [call.method, call.body.thread_ts ?? call.body.ts]), [
+        ["chat.postMessage", ROOT],
+        ["chat.delete", "1700000000.000001"],
+        ["chat.postMessage", undefined]
+      ]);
+    });
+
+    it("tells a refused request in a message of its own when the review thread is gone", async () => {
+      const slack = fakeSlack(false, 0, { ts: ROOT, error: "thread_not_found" });
+      const { reviewJob } = await job(fakeBuilder([clean]), [], slack.fetch);
+      const tooMany = Array.from({ length: 51 }, () => item(clean, ITEMS[0]));
+      assert.equal(await reviewJob.process(message(envelope(request(tooMany, { slack: { channel: "C0123456789", threadTs: ROOT } })))), "delete");
+      assert.deepEqual(slack.calls.map((call) => [call.method, call.body.thread_ts]), [["chat.postMessage", ROOT], ["chat.postMessage", undefined]]);
+    });
+
     it("falls back to a message of its own when the review thread is gone", async () => {
-      const slack = fakeSlack(false, 0, ROOT);
+      const slack = fakeSlack(false, 0, { ts: ROOT, error: "thread_not_found" });
       const builder = fakeBuilder([clean, heavy]);
       const { reviewJob } = await job(builder, [], slack.fetch);
       assert.equal(await reviewJob.process(message(inThread())), "delete");

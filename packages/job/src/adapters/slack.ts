@@ -8,7 +8,7 @@ import type { IConfigComponent, ILoggerComponent } from "@well-known-components/
 import type { CaptureRecord } from "@dcl-regenesislabs/wearable-validator";
 import { itemReport, type ReportCheck, type ReportLine } from "../logic/item-report.js";
 import type { CollectionResultBody, ItemResult } from "../logic/review-job.js";
-import type { RequestSummary, ReviewItem, SlackThread, ValidationRequest } from "../logic/review-request.js";
+import { SLACK_CHANNEL_ID, type RequestSummary, type ReviewItem, type SlackThread, type ValidationRequest } from "../logic/review-request.js";
 
 const API = "https://slack.com/api";
 const TIMEOUT_MS = 15_000;
@@ -27,9 +27,9 @@ const SHARE_POLL_MS = 1000;
 const SHARE_WAIT_MAX_MS = 20_000;
 // without files:read the share cannot be looked up: a fixed pause that covers a few images
 const SHARE_SETTLE_MS = 5000;
-const CHANNEL_ID = /^[CG][A-Z0-9]{8,20}$/;
-// the review thread is gone (root deleted) or unreachable: the run gets a message of its own instead
-const THREAD_GONE = new Set(["thread_not_found", "message_not_found", "channel_not_found"]);
+// answers that a message of its own would get too; any other refusal of a reply in the review thread (whatever Slack
+// says about a deleted root) leaves the run a message of its own instead
+const CONFIGURATION_ERRORS = new Set(["not_in_channel", "channel_not_found", "invalid_auth", "not_authed", "token_expired", "missing_scope"]);
 
 type Block = Record<string, unknown>;
 
@@ -289,7 +289,7 @@ export async function createSlackComponent(components: SlackComponents): Promise
   const channel = await config.getString("SLACK_CHANNEL");
   // SLACK_CHANNEL is a name, but uploads and chat.update take only an id: the one chat.postMessage answers with
   let channelId = channel;
-  let channelResolved = CHANNEL_ID.test(channel ?? "");
+  let channelResolved = SLACK_CHANNEL_ID.test(channel ?? "");
   if (!token) {
     log.info("slack notifications disabled: set SLACK_BOT_TOKEN and SLACK_CHANNEL to post every validated collection to a channel");
     return { enabled: false, collectionStarted: async () => undefined, itemValidated: async () => {}, collectionFinished: async () => {}, requestRefused: async () => {} };
@@ -400,8 +400,8 @@ export async function createSlackComponent(components: SlackComponents): Promise
         log.warn("slack review thread is not in SLACK_CHANNEL: posting a message of its own", { ...context, channel: review.channel });
         await call("chat.delete", { channel: channelId, ts }).catch((error: unknown) => log.warn("slack stray reply not deleted", { ...context, reason: reason(error) }));
       } catch (error) {
-        if (!(error instanceof SlackError && THREAD_GONE.has(error.code))) throw error;
-        log.warn("slack review thread unavailable: posting a message of its own", { ...context, code: error.code });
+        if (!(error instanceof SlackError) || CONFIGURATION_ERRORS.has(error.code)) throw error;
+        log.warn("slack review thread refused the reply: posting a message of its own", { ...context, code: error.code });
       }
     }
     const ts = await post(message);
