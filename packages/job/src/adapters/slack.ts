@@ -27,9 +27,13 @@ const SHARE_POLL_MS = 1000;
 const SHARE_WAIT_MAX_MS = 20_000;
 // without files:read the share cannot be looked up: a fixed pause that covers a few images
 const SHARE_SETTLE_MS = 5000;
-// answers that a message of its own would get too; any other refusal of a reply in the review thread (whatever Slack
-// says about a deleted root) leaves the run a message of its own instead
-const CONFIGURATION_ERRORS = new Set(["not_in_channel", "channel_not_found", "invalid_auth", "not_authed", "token_expired", "missing_scope"]);
+// any other refusal of a reply in the review thread (whatever Slack says about a deleted root) leaves the run a message
+// of its own instead. Not these: a message of its own would get the same configuration error, and after a transient
+// error the reply may have landed, so posting again could show the run twice
+const NO_FALLBACK = new Set([
+  "not_in_channel", "channel_not_found", "invalid_auth", "not_authed", "token_expired", "missing_scope",
+  "internal_error", "fatal_error", "service_unavailable", "request_timeout"
+]);
 
 type Block = Record<string, unknown>;
 
@@ -400,7 +404,7 @@ export async function createSlackComponent(components: SlackComponents): Promise
         log.warn("slack review thread is not in SLACK_CHANNEL: posting a message of its own", { ...context, channel: review.channel });
         await call("chat.delete", { channel: channelId, ts }).catch((error: unknown) => log.warn("slack stray reply not deleted", { ...context, reason: reason(error) }));
       } catch (error) {
-        if (!(error instanceof SlackError) || CONFIGURATION_ERRORS.has(error.code)) throw error;
+        if (!(error instanceof SlackError) || NO_FALLBACK.has(error.code)) throw error;
         log.warn("slack review thread refused the reply: posting a message of its own", { ...context, code: error.code });
       }
     }
