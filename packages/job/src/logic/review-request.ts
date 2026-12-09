@@ -17,11 +17,20 @@ export interface ReviewItem {
   contents: Record<string, string>;
 }
 
+/** The collection's review thread in the curators' channel, where the Builder wants this validation posted. */
+export interface SlackThread {
+  /** Slack's channel id (C…). */
+  channel: string;
+  /** The ts of the thread's root message. */
+  threadTs: string;
+}
+
 export interface ValidationRequest {
   /** New for every attempt: the result carries it back so the Builder matches it to the attempt it sent. */
   validationId: string;
   collectionId: string;
   items: ReviewItem[];
+  slack?: SlackThread;
 }
 
 /** What a message says about itself before it is checked, for the log and the curators: only well-formed ids are kept. */
@@ -29,6 +38,7 @@ export interface RequestSummary {
   collectionId?: string;
   validationId?: string;
   items?: number;
+  slack?: SlackThread;
 }
 
 /** A message the job can never act on: deleted, not retried. */
@@ -37,6 +47,8 @@ export class InvalidReviewRequest extends Error {}
 // Builder ids are UUIDs; stored contents are content-addressed hashes (CIDs)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HASH = /^[A-Za-z0-9]{1,128}$/;
+export const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]{8,20}$/;
+const SLACK_TS = /^\d{1,12}\.\d{1,8}$/;
 export const MAX_ITEMS = 50;
 // the rule book's own cap on an item's entries; the download size cap bounds the bytes
 const MAX_FILES = manifest.fileSize.maxEntries;
@@ -75,6 +87,14 @@ function parseItem(value: unknown): ReviewItem {
   };
 }
 
+/** Only a well-formed thread is kept: a malformed one never refuses the request, it just goes unthreaded. */
+function slackThread(value: unknown): SlackThread | undefined {
+  if (!isRecord(value)) return undefined;
+  const { channel, threadTs } = value;
+  if (typeof channel !== "string" || !SLACK_CHANNEL_ID.test(channel) || typeof threadTs !== "string" || !SLACK_TS.test(threadTs)) return undefined;
+  return { channel, threadTs };
+}
+
 /** Never throws: whatever of the collection, the attempt and the item count the message names. */
 export function summarizeRequest(body: string): RequestSummary {
   let event: unknown;
@@ -88,10 +108,12 @@ export function summarizeRequest(body: string): RequestSummary {
   const id = (value: unknown): string | undefined => (typeof value === "string" && UUID.test(value) ? value : undefined);
   const collectionId = id(request.collectionId);
   const validationId = id(request.validationId);
+  const slack = slackThread(request.slack);
   return {
     ...(collectionId ? { collectionId } : {}),
     ...(validationId ? { validationId } : {}),
-    ...(Array.isArray(request.items) ? { items: request.items.length } : {})
+    ...(Array.isArray(request.items) ? { items: request.items.length } : {}),
+    ...(slack ? { slack } : {})
   };
 }
 
@@ -110,5 +132,6 @@ export function parseReviewRequest(body: string): ValidationRequest {
   const items = request.items;
   if (!Array.isArray(items) || items.length === 0) throw new InvalidReviewRequest("The request has no items.");
   if (items.length > MAX_ITEMS) throw new InvalidReviewRequest(`The request has more than ${MAX_ITEMS} items.`);
-  return { validationId: field(request, "validationId", UUID), collectionId: field(request, "collectionId", UUID), items: items.map(parseItem) };
+  const slack = slackThread(request.slack);
+  return { validationId: field(request, "validationId", UUID), collectionId: field(request, "collectionId", UUID), items: items.map(parseItem), ...(slack ? { slack } : {}) };
 }

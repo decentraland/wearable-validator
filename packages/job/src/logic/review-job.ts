@@ -291,15 +291,15 @@ export function createReviewJob(components: ReviewJobComponents) {
     try {
       const started = Date.now();
       // nothing is kept after the job exits: the channel is where a curator sees each item, as it is validated
-      const ts = await slack.collectionStarted(request);
+      const run = await slack.collectionStarted(request);
       const items: ItemResult[] = [];
       for (const item of request.items) {
         const { result, thumbnail, captures, size } = await validateItem(item);
         items.push(result);
-        if (ts) await slack.itemValidated(ts, { item, result, thumbnail, captures, size });
+        if (run) await slack.itemValidated(run.thread, { item, result, thumbnail, captures, size });
       }
       const body = collectionResult(request, items);
-      if (ts) await slack.collectionFinished(ts, request, body, Date.now() - started);
+      if (run) await slack.collectionFinished(run.message, request, body, Date.now() - started);
       await builder.postResult(request.collectionId, body);
       log.info("collection validated", { validation: request.validationId, collection: request.collectionId, items: items.length, verdict: body.verdict, ms: Date.now() - started });
       return "delete";

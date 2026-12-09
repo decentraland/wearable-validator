@@ -1,13 +1,14 @@
 /**
- * The curators' view of a validation, since the job keeps nothing after it exits: one message per collection in the
- * channel, edited to its verdict at the end, and one thread reply per item as soon as it is validated — every finding,
- * the model's summary, the thumbnail and the worn views. Slack never decides the job's outcome: every failure only logs.
+ * The curators' view of a validation, since the job keeps nothing after it exits: one message per collection, edited to
+ * its verdict at the end, and one thread reply per item as soon as it is validated — every finding, the model's summary,
+ * the thumbnail and the worn views. When the request names the collection's review thread, all of it goes there instead
+ * of a thread of its own. Slack never decides the job's outcome: every failure only logs.
  */
 import type { IConfigComponent, ILoggerComponent } from "@well-known-components/interfaces";
 import type { CaptureRecord } from "@dcl-regenesislabs/wearable-validator";
 import { itemReport, type ReportCheck, type ReportLine } from "../logic/item-report.js";
 import type { CollectionResultBody, ItemResult } from "../logic/review-job.js";
-import type { RequestSummary, ReviewItem, ValidationRequest } from "../logic/review-request.js";
+import { SLACK_CHANNEL_ID, type RequestSummary, type ReviewItem, type SlackThread, type ValidationRequest } from "../logic/review-request.js";
 
 const API = "https://slack.com/api";
 const TIMEOUT_MS = 15_000;
@@ -26,6 +27,13 @@ const SHARE_POLL_MS = 1000;
 const SHARE_WAIT_MAX_MS = 20_000;
 // without files:read the share cannot be looked up: a fixed pause that covers a few images
 const SHARE_SETTLE_MS = 5000;
+// any other refusal of a reply in the review thread (whatever Slack says about a deleted root) leaves the run a message
+// of its own instead. Not these: a message of its own would get the same configuration error, and after a transient
+// error the reply may have landed, so posting again could show the run twice
+const NO_FALLBACK = new Set([
+  "not_in_channel", "channel_not_found", "invalid_auth", "not_authed", "token_expired", "missing_scope",
+  "internal_error", "fatal_error", "service_unavailable", "request_timeout"
+]);
 
 type Block = Record<string, unknown>;
 
@@ -59,13 +67,21 @@ export function sizeText(size: ItemSize): string {
   return `${shown.toFixed(2)} / ${(size.limit / 1048576).toFixed(2)} MB`;
 }
 
+/** Where a run was posted: Slack has no nested threads, so in a review thread the items reply to its root, not to the run's message. */
+export interface SlackRun {
+  /** The ts of the run's own message, edited to the verdict. */
+  message: string;
+  /** The ts of the thread root the items reply to: the review thread's, or the run's own message. */
+  thread: string;
+}
+
 export interface ISlackComponent {
   readonly enabled: boolean;
-  /** The collection's message, posted when the job takes it; its ts threads the item replies. Undefined when it was not posted. */
-  collectionStarted(request: ValidationRequest): Promise<string | undefined>;
-  itemValidated(ts: string, notice: ItemNotice): Promise<void>;
+  /** The collection's message, posted when the job takes it. Undefined when it was not posted. */
+  collectionStarted(request: ValidationRequest): Promise<SlackRun | undefined>;
+  itemValidated(thread: string, notice: ItemNotice): Promise<void>;
   /** Edits the collection's message to its verdict and one line per item. */
-  collectionFinished(ts: string, request: ValidationRequest, body: CollectionResultBody, ms: number): Promise<void>;
+  collectionFinished(message: string, request: ValidationRequest, body: CollectionResultBody, ms: number): Promise<void>;
   /** A request the job cannot act on: one message saying the collection is not validated, and why. */
   requestRefused(summary: RequestSummary, reason: string): Promise<void>;
 }
@@ -242,15 +258,22 @@ export function frontViews(captures: CaptureRecord[]): CaptureRecord[] {
   return [...best.values()];
 }
 
-export function slackError(method: string, code: string): Error {
+/** A Web API answer with ok: false, keeping Slack's own error code. */
+export class SlackError extends Error {
+  constructor(message: string, readonly code: string) {
+    super(message);
+  }
+}
+
+export function slackError(method: string, code: string): SlackError {
   switch (code) {
-    case "not_in_channel": return new Error("Invite the Slack app to the channel (/invite @app) or grant chat:write.public.");
-    case "channel_not_found": return new Error("SLACK_CHANNEL is not a channel name the app can see.");
+    case "not_in_channel": return new SlackError("Invite the Slack app to the channel (/invite @app) or grant chat:write.public.", code);
+    case "channel_not_found": return new SlackError("SLACK_CHANNEL is not a channel name the app can see.", code);
     case "invalid_auth":
     case "not_authed":
-    case "token_expired": return new Error("SLACK_BOT_TOKEN is not a valid bot token.");
-    case "missing_scope": return new Error("The Slack app needs the chat:write and files:write scopes.");
-    default: return new Error(`Slack answered ${code} to ${method}.`);
+    case "token_expired": return new SlackError("SLACK_BOT_TOKEN is not a valid bot token.", code);
+    case "missing_scope": return new SlackError("The Slack app needs the chat:write and files:write scopes.", code);
+    default: return new SlackError(`Slack answered ${code} to ${method}.`, code);
   }
 }
 
@@ -270,6 +293,7 @@ export async function createSlackComponent(components: SlackComponents): Promise
   const channel = await config.getString("SLACK_CHANNEL");
   // SLACK_CHANNEL is a name, but uploads and chat.update take only an id: the one chat.postMessage answers with
   let channelId = channel;
+  let channelResolved = SLACK_CHANNEL_ID.test(channel ?? "");
   if (!token) {
     log.info("slack notifications disabled: set SLACK_BOT_TOKEN and SLACK_CHANNEL to post every validated collection to a channel");
     return { enabled: false, collectionStarted: async () => undefined, itemValidated: async () => {}, collectionFinished: async () => {}, requestRefused: async () => {} };
@@ -354,23 +378,53 @@ export async function createSlackComponent(components: SlackComponents): Promise
     }
   }
 
+  async function post(message: SlackMessage, threadTs?: string): Promise<string> {
+    const answer = await call("chat.postMessage", { channel: channelId, ...(threadTs ? { thread_ts: threadTs } : {}), text: message.text, unfurl_links: false, unfurl_media: false, blocks: message.blocks });
+    if (typeof answer.channel === "string") {
+      channelId = answer.channel;
+      channelResolved = true;
+    }
+    const ts = answer.ts;
+    if (typeof ts !== "string") throw new Error("Slack answered chat.postMessage without a ts.");
+    return ts;
+  }
+
+  /**
+   * In the review thread when it is in the job's own channel, else a message of its own. Always posted to SLACK_CHANNEL,
+   * never to the request's channel, so a request cannot send the bot anywhere else.
+   */
+  async function postRun(message: SlackMessage, review: SlackThread | undefined, context: Record<string, string>): Promise<SlackRun> {
+    if (review && channelResolved && review.channel !== channelId) {
+      log.warn("slack review thread is not in SLACK_CHANNEL: posting a message of its own", { ...context, channel: review.channel });
+    } else if (review) {
+      try {
+        const ts = await post(message, review.threadTs);
+        if (review.channel === channelId) return { message: ts, thread: review.threadTs };
+        // the channel's id was only learned from this answer: the reply went to our channel under a ts that roots nothing there
+        log.warn("slack review thread is not in SLACK_CHANNEL: posting a message of its own", { ...context, channel: review.channel });
+        await call("chat.delete", { channel: channelId, ts }).catch((error: unknown) => log.warn("slack stray reply not deleted", { ...context, reason: reason(error) }));
+      } catch (error) {
+        if (!(error instanceof SlackError) || NO_FALLBACK.has(error.code)) throw error;
+        log.warn("slack review thread refused the reply: posting a message of its own", { ...context, code: error.code });
+      }
+    }
+    const ts = await post(message);
+    return { message: ts, thread: ts };
+  }
+
   return {
     enabled: true,
     async collectionStarted(request) {
       try {
-        const message = collectionMessage(request);
-        const answer = await call("chat.postMessage", { channel: channelId, text: message.text, unfurl_links: false, unfurl_media: false, blocks: message.blocks });
-        if (typeof answer.channel === "string") channelId = answer.channel;
-        const ts = answer.ts;
-        if (typeof ts !== "string") throw new Error("Slack answered chat.postMessage without a ts.");
-        log.info("slack collection posted", { validation: request.validationId, ts });
-        return ts;
+        const run = await postRun(collectionMessage(request), request.slack, { validation: request.validationId });
+        log.info("slack collection posted", { validation: request.validationId, ts: run.message, thread: run.thread });
+        return run;
       } catch (error) {
         log.warn("slack collection message failed: no thread for this collection", { validation: request.validationId, reason: reason(error) });
         return undefined;
       }
     },
-    async itemValidated(ts, notice) {
+    async itemValidated(thread, notice) {
       const message = itemMessage(notice.item, notice.result, notice.size);
       try {
         // the findings are the record: pictures that cannot be uploaded leave a text-only reply, never none
@@ -379,11 +433,11 @@ export async function createSlackComponent(components: SlackComponents): Promise
           return [];
         });
         if (files.length === 0) {
-          await call("chat.postMessage", { channel: channelId, thread_ts: ts, text: message.text, unfurl_links: false, unfurl_media: false, blocks: message.blocks });
+          await call("chat.postMessage", { channel: channelId, thread_ts: thread, text: message.text, unfurl_links: false, unfurl_media: false, blocks: message.blocks });
           return;
         }
         // one message per item: its text as the upload's comment, its pictures right under it
-        await call("files.completeUploadExternal", { files, channel_id: channelId, thread_ts: ts, initial_comment: asComment(message) });
+        await call("files.completeUploadExternal", { files, channel_id: channelId, thread_ts: thread, initial_comment: asComment(message) });
         await shareLanded(files[0].id);
       } catch (error) {
         log.warn("slack item message failed", { item: notice.item.itemId, reason: reason(error) });
@@ -391,8 +445,7 @@ export async function createSlackComponent(components: SlackComponents): Promise
     },
     async requestRefused(summary, why) {
       try {
-        const message = refusedMessage(summary, why);
-        await call("chat.postMessage", { channel: channelId, text: message.text, unfurl_links: false, unfurl_media: false, blocks: message.blocks });
+        await postRun(refusedMessage(summary, why), summary.slack, { collection: summary.collectionId ?? "unknown" });
       } catch (error) {
         log.warn("slack refused-request message failed", { collection: summary.collectionId ?? "unknown", reason: reason(error) });
       }

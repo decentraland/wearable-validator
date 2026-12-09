@@ -36,7 +36,8 @@ Published on the events topic, one per collection and attempt:
         "metadata": { "…": "the entity metadata the Builder would deploy (@dcl/schemas shape)" },
         "contents": { "male/shirt.glb": "<hash>", "thumbnail.png": "<hash>", "image.png": "<hash>" }
       }
-    ]
+    ],
+    "slack": { "channel": "<channel id, C…>", "threadTs": "<ts of the review thread's root>" }
   }
 }
 ```
@@ -47,6 +48,10 @@ Published on the events topic, one per collection and attempt:
 - An emote is told by `metadata.emoteDataADR74`; anything else is a wearable.
 - Each file is downloaded from `<builder api>/v1/storage/contents/<hash>`, at most 32 MB per item. The Builder's address is the
   job's own configuration, never taken from the request.
+- `slack` is optional: the collection's review thread in the curators' channel. With it, the run's message, every item
+  reply and a "not validated" message go into that thread instead of a thread of their own. It is used only when
+  `channel` is the job's own `SLACK_CHANNEL`; another channel, a malformed value, or a thread Slack no longer finds gets
+  a message of its own, as without it. It never makes a request invalid.
 - A request that does not match this shape is not retried: it is logged, and the curators' channel gets a "not validated" message naming the collection (when the request names one) and the reason.
 
 ## 2. The callback
