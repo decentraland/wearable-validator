@@ -61,9 +61,9 @@ export interface ItemResult {
 export interface CollectionResultBody {
   validationId: string;
   collectionId: string;
-  /** passed: every item passed · rejected: every item decided, one or more failed · error: some item undecided. */
+  /** passed: every item passed · rejected: one or more failed, the rest decided or unsupported · error: an item is undecided and the collection is not rejected. */
   verdict: "passed" | "rejected" | "error";
-  /** error only: every undecided item is one the validator cannot judge. */
+  /** error only: nothing failed and every undecided item is one the validator cannot judge. */
   reason?: "unsupported";
   /** error only: sending the same collection again may decide it. */
   retryable?: boolean;
@@ -195,7 +195,9 @@ export function collectionResult(request: ValidationRequest, items: ItemResult[]
   const base = { validationId: request.validationId, collectionId: request.collectionId, rulesVersion: manifest.version, items };
   const undecided = items.filter((item) => item.passed === null);
   if (undecided.length === 0) return { ...base, verdict: items.some((item) => item.passed === false) ? "rejected" : "passed" };
-  return undecided.every((item) => item.unsupported) ? { ...base, verdict: "error", reason: "unsupported", retryable: false } : { ...base, verdict: "error", retryable: true };
+  if (!undecided.every((item) => item.unsupported)) return { ...base, verdict: "error", retryable: true };
+  // a failed item is the creator's to fix before a person looks at the items the validator cannot judge
+  return items.some((item) => item.passed === false) ? { ...base, verdict: "rejected" } : { ...base, verdict: "error", reason: "unsupported", retryable: false };
 }
 
 export function createReviewJob(components: ReviewJobComponents) {

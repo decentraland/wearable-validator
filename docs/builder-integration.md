@@ -78,10 +78,12 @@ Published on the events topic, one per collection and attempt:
 }
 ```
 
-- `verdict`: `passed` when every item passed; `rejected` when every item is decided and one or more failed; `error` when
-  an item is undecided (`passed: null`).
-- With `error`: `reason: "unsupported"` and `retryable: false` when every undecided item is one the validator cannot
-  judge — send it to a person. Otherwise `retryable: true`: send the collection again with a new `validationId`.
+- `verdict`: `passed` when every item passed; `rejected` when one or more failed and every other item is decided or
+  one the validator cannot judge (`passed: null`, `unsupported: true`): the creator fixes the failed items first;
+  `error` when an item is undecided (`passed: null`) and the collection is not rejected.
+- With `error`: `reason: "unsupported"` and `retryable: false` when nothing failed and every undecided item is one the
+  validator cannot judge — send it to a person. Otherwise `retryable: true`: send the collection again with a new
+  `validationId`.
 - An item that could not be validated carries `error` with why; the others are still reported.
 - Findings carry `bodyShape` (`male` / `female`) when they point at one body shape's file, and `measured` / `limit`
   only when they are numbers.

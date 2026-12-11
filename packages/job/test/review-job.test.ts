@@ -158,6 +158,14 @@ describe("collectionResult", () => {
   it("answers error while an item is undecided: unsupported goes to a person, anything else is worth sending again", () => {
     assert.deepEqual(pick(collectionResult(req, [result(true), result(null, true)])), { verdict: "error", reason: "unsupported", retryable: false });
     assert.deepEqual(pick(collectionResult(req, [result(false), result(null)])), { verdict: "error", reason: undefined, retryable: true });
+    assert.deepEqual(pick(collectionResult(req, [result(false), result(null), result(null, true)])), { verdict: "error", reason: undefined, retryable: true });
+  });
+
+  it("rejects when an item failed and the only undecided ones are unsupported, reporting every item", () => {
+    const items = [result(true), result(false), result(null, true)];
+    const body = collectionResult(req, items);
+    assert.deepEqual(pick(body), { verdict: "rejected", reason: undefined, retryable: undefined });
+    assert.deepEqual(body.items, items);
   });
 
   const pick = ({ verdict, reason, retryable }: CollectionResultBody) => ({ verdict, reason, retryable });
@@ -365,12 +373,32 @@ describe("the review job", () => {
     assert.deepEqual([body.verdict, body.reason, body.retryable], ["error", "unsupported", false]);
   });
 
-  it("rejects a facial feature with errors instead of calling it undecided, so the Builder doesn't retry it", async () => {
+  /** An eyebrows item whose textures are over the size limit: a facial feature the code checks fail. */
+  const bigBrows = async () => {
     const representation = { bodyShapes: ["urn:decentraland:off-chain:base-avatars:BaseMale"], mainFile: "eyebrows.png", contents: ["eyebrows.png", "eyebrows_mask.png"] };
     const manifest = { name: "Big Brows", description: "synthetic", rarity: "common", data: { category: "eyebrows", tags: [], hides: [], replaces: [], representations: [representation] } };
     const big = await syntheticEntity(await syntheticZip({ manifest, extraFiles: { "eyebrows.png": pngBytes(FACIAL_TOO_BIG, FACIAL_TOO_BIG), "eyebrows_mask.png": pngBytes(FACIAL_TOO_BIG, FACIAL_TOO_BIG) } }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:4`);
     big.files.delete("model.glb");
     big.content = big.content.filter(({ file }) => file !== "model.glb");
+    return big;
+  };
+
+  it("rejects a collection with a failed item and a facial feature it cannot judge, reporting both, and says a curator still decides", async () => {
+    const big = await bigBrows();
+    const slack = fakeSlack();
+    const builder = fakeBuilder([big, eyebrows]);
+    const { reviewJob } = await job(builder, [], slack.fetch);
+    await reviewJob.process(message(envelope(request([item(big, ITEMS[0]), item(eyebrows, ITEMS[1])]))));
+    const body = builder.body();
+    assert.deepEqual(body.items.map(({ passed, unsupported }) => [passed, unsupported]), [[false, undefined], [null, true]]);
+    assert.deepEqual([body.verdict, body.reason, body.retryable], ["rejected", undefined, undefined]);
+    const header = slack.calls.filter((call) => call.method === "chat.update" || call.method === "chat.postMessage").map((call) => JSON.stringify(call.body)).find((text) => text.includes("Rejected"));
+    assert.ok(header, "the collection summary was posted");
+    assert.match(header, /a curator still decides/);
+  });
+
+  it("rejects a facial feature with errors instead of calling it undecided, so the Builder doesn't retry it", async () => {
+    const big = await bigBrows();
     const slack = fakeSlack();
     const builder = fakeBuilder([clean, big]);
     const { reviewJob } = await job(builder, [], slack.fetch);
@@ -381,6 +409,7 @@ describe("the review job", () => {
     const replies = slack.calls
       .filter((call) => (call.method === "chat.postMessage" && call.body.thread_ts) || call.method === "files.completeUploadExternal")
       .map((call) => (call.method === "chat.postMessage" ? JSON.stringify(call.body.blocks) : String(call.body.initial_comment)));
+    assert.ok(!slack.calls.some((call) => JSON.stringify(call.body).includes("a curator still decides")), "every item was decided");
     const text = replies.find((reply) => reply.includes("Big Brows"))!;
     assert.match(text, /❌ Failed/);
     assert.doesNotMatch(text, /a visual check was not answered/);
