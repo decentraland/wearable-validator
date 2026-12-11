@@ -61,7 +61,7 @@ export interface ItemResult {
 export interface CollectionResultBody {
   validationId: string;
   collectionId: string;
-  /** passed: every item passed · rejected: one or more failed, the rest decided or unsupported · error: some item undecided, none failed or one worth sending again. */
+  /** passed: every item passed · rejected: one or more failed, the rest decided or unsupported · error: an item is undecided and the collection is not rejected. */
   verdict: "passed" | "rejected" | "error";
   /** error only: nothing failed and every undecided item is one the validator cannot judge. */
   reason?: "unsupported";

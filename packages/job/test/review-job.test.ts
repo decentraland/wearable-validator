@@ -393,7 +393,8 @@ describe("the review job", () => {
     assert.deepEqual(body.items.map(({ passed, unsupported }) => [passed, unsupported]), [[false, undefined], [null, true]]);
     assert.deepEqual([body.verdict, body.reason, body.retryable], ["rejected", undefined, undefined]);
     const header = slack.calls.filter((call) => call.method === "chat.update" || call.method === "chat.postMessage").map((call) => JSON.stringify(call.body)).find((text) => text.includes("Rejected"));
-    assert.match(header!, /a curator still decides/);
+    assert.ok(header, "the collection summary was posted");
+    assert.match(header, /a curator still decides/);
   });
 
   it("rejects a facial feature with errors instead of calling it undecided, so the Builder doesn't retry it", async () => {
@@ -408,6 +409,7 @@ describe("the review job", () => {
     const replies = slack.calls
       .filter((call) => (call.method === "chat.postMessage" && call.body.thread_ts) || call.method === "files.completeUploadExternal")
       .map((call) => (call.method === "chat.postMessage" ? JSON.stringify(call.body.blocks) : String(call.body.initial_comment)));
+    assert.ok(!slack.calls.some((call) => JSON.stringify(call.body).includes("a curator still decides")), "every item was decided");
     const text = replies.find((reply) => reply.includes("Big Brows"))!;
     assert.match(text, /❌ Failed/);
     assert.doesNotMatch(text, /a visual check was not answered/);
