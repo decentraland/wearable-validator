@@ -144,7 +144,7 @@ function itemVerdict(result: ItemResult): string {
 
 function collectionVerdict(body: CollectionResultBody): string {
   if (body.verdict === "passed") return "✅ Passed — every item passed";
-  if (body.verdict === "rejected") return "❌ Rejected — one or more items failed";
+  if (body.verdict === "rejected") return body.items.some((item) => item.unsupported) ? "❌ Rejected — one or more items failed; a curator still decides the ones that cannot be judged automatically" : "❌ Rejected — one or more items failed";
   return body.reason === "unsupported" ? "🧑‍⚖️ Needs a curator — some items cannot be judged automatically" : "⚠️ Error — some items have no verdict; sending it again may decide them";
 }
 
