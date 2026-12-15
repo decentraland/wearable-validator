@@ -13,8 +13,9 @@ The callback is optional: without `BUILDER_CALLBACK_SECRET` the job posts nothin
 it is validated, so the Builder only publishes the request and forgets it; the Slack channel is the result.
 
 The job sleeps between collections: the queue wakes it, it drains the queue and exits. A message is deleted only once
-the callback answers 2xx, or when it names no collection to answer for; if the callback cannot be reached, or refuses the call itself (a 401 or 404), the whole
-collection is retried by the queue (three tries, then a dead-letter queue).
+the callback answers 2xx, when it names no collection to answer for, or when the callback refuses even the final error's
+body (a 400 or 413); if the callback cannot be reached, or refuses the call itself (any other 4xx, such as a 401 or 404),
+the whole collection is retried by the queue (three tries, then a dead-letter queue).
 
 ## 1. The request
 
@@ -91,7 +92,8 @@ Published on the events topic, one per collection and attempt:
 - `measured > limit` does not mean the item fails: read `severity`. A `warning` can exceed its `limit`; for example
   a triangle count up to 10% over its budget (`triangles.warningMarginRatio` in the rules) is a warning and the
   item passes. Show it as something to look at, not as a violation.
-- Retries: on a network error, a 5xx, a 408 or a 429 the job tries again with backoff; any other answer is final. After a 400
+- Retries: on a network error, a 5xx, a 408 or a 429 the job tries again with backoff; any other answer ends
+  that message's attempts until the queue redelivers it. After a 400
   or a 413 the job posts a final error in the result's place instead of validating the collection again.
   Answer 204, also for a result you already have.
 

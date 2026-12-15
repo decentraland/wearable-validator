@@ -437,7 +437,7 @@ describe("the review job", () => {
       assert.deepEqual(builder.body(1), FINAL_ERROR);
     }
     const stubborn = fakeBuilder([clean], [400, 400]);
-    assert.equal(await (await job(stubborn)).reviewJob.process(message(envelope(request([item(clean, ITEMS[0])])))), "retry", "nothing reached the Builder");
+    assert.equal(await (await job(stubborn)).reviewJob.process(message(envelope(request([item(clean, ITEMS[0])])))), "delete", "another validation would end the same way");
     assert.equal(stubborn.posts.length, 2);
   });
 
@@ -455,6 +455,10 @@ describe("the review job", () => {
 
     const down = fakeBuilder([clean], [500, 500, 500, 500, 500]);
     assert.equal(await (await job(down)).reviewJob.process(message(envelope(request(tooMany)))), "retry", "the Builder still has to be told");
+
+    const refusing = fakeBuilder([clean], [400]);
+    assert.equal(await (await job(refusing)).reviewJob.process(message(envelope(request(tooMany)))), "delete", "every redelivery would post the same body");
+    assert.equal(refusing.posts.length, 1);
   });
 
   it("drains the queue, deleting only what reached the Builder or can never be read, then exits on an empty queue", async () => {

@@ -12,13 +12,14 @@ import type { IRendererComponent } from "../adapters/renderer.js";
 import type { ISlackComponent, ItemSize } from "../adapters/slack.js";
 import type { IWorkQueueComponent, QueueMessage } from "../adapters/work-queue.js";
 import { runCodeChecks } from "./code-checks.js";
-import { InvalidReviewRequest, parseReviewRequest, summarizeRequest, type RequestSummary, type ReviewItem, type ValidationRequest } from "./review-request.js";
+import { InvalidReviewRequest, parseReviewRequest, summarizeRequest, type ReviewItem, type ValidationRequest } from "./review-request.js";
 
 const CODE_CHECKS_TIMEOUT_MS = 120_000;
 // a transient SQS error must not end the drain: nothing relaunches this task until the next collection
 const MAX_CONSECUTIVE_RECEIVE_FAILURES = 5;
 // the Builder cannot take this body (malformed or too large), and validating again would build the same one
 const BODY_REFUSED = new Set([400, 413]);
+const isBodyRefused = (error: unknown): error is CallbackRefused => error instanceof CallbackRefused && BODY_REFUSED.has(error.status);
 // the checks that need the renderer or the model: run after the code checks, with both
 const MODEL_CHECKS = registry.filter((check) => check.group === "rendering" || check.group === "code").map((check) => check.name);
 // a model check the model did not answer — its row is errored and `retryable`: the call failed, timed out or was rate
@@ -280,26 +281,27 @@ export function createReviewJob(components: ReviewJobComponents) {
     }
   }
 
-  /** Tells the Builder a refused request gets no validation, so the collection doesn't wait in review for one. */
-  async function reportRefused({ validationId, collectionId }: RequestSummary): Promise<"delete" | "retry"> {
-    if (!validationId || !collectionId) return "delete";
+  /** Posts a final error, so the collection doesn't wait in review for a result. A body the Builder refuses is dropped: every redelivery would post the same one. */
+  async function postFinalError(request: Pick<ValidationRequest, "validationId" | "collectionId">): Promise<"delete" | "retry"> {
     try {
-      await builder.postResult(collectionId, finalError({ validationId, collectionId }));
+      await builder.postResult(request.collectionId, finalError(request));
       return "delete";
     } catch (error) {
-      log.error("could not report the refused request: left on the queue to retry", { validation: validationId, collection: collectionId, reason: error instanceof Error ? error.message : String(error) });
-      return "retry";
+      const outcome = isBodyRefused(error) ? "delete" : "retry";
+      log.error("could not post the final error", { validation: request.validationId, collection: request.collectionId, outcome, reason: error instanceof Error ? error.message : String(error) });
+      return outcome;
     }
   }
 
   /** Posts the result; one whose body the Builder refuses is replaced by a final error, which needs no validating again. */
-  async function postResult(request: ValidationRequest, body: CollectionResultBody): Promise<void> {
+  async function postResult(request: ValidationRequest, body: CollectionResultBody): Promise<"delete" | "retry"> {
     try {
       await builder.postResult(request.collectionId, body);
+      return "delete";
     } catch (error) {
-      if (!(error instanceof CallbackRefused && BODY_REFUSED.has(error.status))) throw error;
+      if (!isBodyRefused(error)) throw error;
       log.error("result refused: posting a final error instead", { validation: request.validationId, collection: request.collectionId, verdict: body.verdict, reason: error.message });
-      await builder.postResult(request.collectionId, finalError(request));
+      return postFinalError(request);
     }
   }
 
@@ -316,7 +318,8 @@ export function createReviewJob(components: ReviewJobComponents) {
       // never dropped unseen: the curators are told this collection gets no automatic review, and why
       log.error("request refused: not validated", { ...named, reason: error.message });
       await slack.requestRefused(summary, error.message);
-      return reportRefused(summary);
+      const { validationId, collectionId } = summary;
+      return validationId && collectionId ? postFinalError({ validationId, collectionId }) : "delete";
     }
     // a collection of many items outlasts one visibility timeout: keep it hidden from other tasks while it is in hand
     const heartbeat = setInterval(() => void queue.extend(message.receiptHandle).catch(() => {}), (queue.visibilityTimeout * 1000) / 3);
@@ -332,11 +335,11 @@ export function createReviewJob(components: ReviewJobComponents) {
       }
       const body = collectionResult(request, items);
       if (run) await slack.collectionFinished(run.message, request, body, Date.now() - started);
-      await postResult(request, body);
+      const outcome = await postResult(request, body);
       log.info("collection validated", { validation: request.validationId, collection: request.collectionId, items: items.length, verdict: body.verdict, ms: Date.now() - started });
-      return "delete";
+      return outcome;
     } catch (error) {
-      // a refusal here is a misconfiguration (a wrong secret, a contract that drifted), which no redelivery fixes
+      // a refusal here is a misconfiguration (a wrong secret answers 401), which no redelivery fixes
       const level = error instanceof CallbackRefused ? "error" : "warn";
       log[level]("could not post the result: left on the queue to retry", { validation: request.validationId, reason: error instanceof Error ? error.message : String(error) });
       return "retry";
