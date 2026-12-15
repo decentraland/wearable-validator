@@ -13,8 +13,8 @@ The callback is optional: without `BUILDER_CALLBACK_SECRET` the job posts nothin
 it is validated, so the Builder only publishes the request and forgets it; the Slack channel is the result.
 
 The job sleeps between collections: the queue wakes it, it drains the queue and exits. A message is deleted only once
-the callback answers 2xx; if the callback cannot be reached the whole collection is retried by the queue (three tries,
-then a dead-letter queue).
+the callback answers 2xx, or when it names no collection to answer for; if the callback cannot be reached, or refuses the call itself (a 401 or 404), the whole
+collection is retried by the queue (three tries, then a dead-letter queue).
 
 ## 1. The request
 
@@ -52,7 +52,7 @@ Published on the events topic, one per collection and attempt:
   reply and a "not validated" message go into that thread instead of a thread of their own. It is used only when
   `channel` is the job's own `SLACK_CHANNEL`; another channel, a malformed value, or a thread Slack no longer finds gets
   a message of its own, as without it. It never makes a request invalid.
-- A request that does not match this shape is not retried: it is logged, and the curators' channel gets a "not validated" message naming the collection (when the request names one) and the reason.
+- A request that does not match this shape is not retried: it is logged, the curators' channel gets a "not validated" message naming the collection (when the request names one) and the reason, and, when both ids are readable, the callback gets a final error (`verdict: "error"`, `retryable: false`, no items); if that post fails the queue redelivers the message.
 
 ## 2. The callback
 
@@ -80,17 +80,19 @@ Published on the events topic, one per collection and attempt:
 
 - `verdict`: `passed` when every item passed; `rejected` when one or more failed and every other item is decided or
   one the validator cannot judge (`passed: null`, `unsupported: true`): the creator fixes the failed items first;
-  `error` when an item is undecided (`passed: null`) and the collection is not rejected.
+  `error` when an item is undecided (`passed: null`) and the collection is not rejected, or when there is no result to give.
 - With `error`: `reason: "unsupported"` and `retryable: false` when nothing failed and every undecided item is one the
-  validator cannot judge — send it to a person. Otherwise `retryable: true`: send the collection again with a new
-  `validationId`.
+  validator cannot judge — send it to a person. `retryable: false` with no `reason` and no `items` when the request was
+  refused or the callback refused the result: send it to a person too. Otherwise `retryable: true`: send the collection
+  again with a new `validationId`.
 - An item that could not be validated carries `error` with why; the others are still reported.
 - Findings carry `bodyShape` (`male` / `female`) when they point at one body shape's file, and `measured` / `limit`
   only when they are numbers.
 - `measured > limit` does not mean the item fails: read `severity`. A `warning` can exceed its `limit`; for example
   a triangle count up to 10% over its budget (`triangles.warningMarginRatio` in the rules) is a warning and the
   item passes. Show it as something to look at, not as a violation.
-- Retries: on a network error, a 5xx, a 408 or a 429 the job tries again with backoff; any other answer is final.
+- Retries: on a network error, a 5xx, a 408 or a 429 the job tries again with backoff; any other answer is final. After a 400
+  or a 413 the job posts a final error in the result's place instead of validating the collection again.
   Answer 204, also for a result you already have.
 
 ### Authenticating the callback
