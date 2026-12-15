@@ -19,7 +19,7 @@ export interface ReviewItem {
 
 /** The collection's review thread in the curators' channel, where the Builder wants this validation posted. */
 export interface SlackThread {
-  /** Slack's channel id (C…). */
+  /** Slack's channel id (C…, or G… for a private channel). */
   channel: string;
   /** The ts of the thread's root message. */
   threadTs: string;

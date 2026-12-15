@@ -94,7 +94,7 @@ export async function createBuilderComponent(components: BuilderComponents): Pro
           log.info("result posted", { collection: collectionId, attempts: attempt + 1 });
           return;
         }
-        // a refusal the Builder meant (another 4xx) is final
+        // a refusal the Builder meant (another 4xx) ends the posting; the caller leaves the message on the queue
         if (res && !retryable(res.status)) throw new Error(`The Builder callback answered ${res.status} for collection ${collectionId}.`);
         if (res) reason = `HTTP ${res.status}`;
         if (attempt >= RETRY_DELAYS_MS.length) throw new Error(`The Builder callback did not take the result for collection ${collectionId}: ${reason}.`);

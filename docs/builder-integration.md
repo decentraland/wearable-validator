@@ -71,7 +71,7 @@ Published on the events topic, one per collection and attempt:
   "validationId": "<as received>",
   "collectionId": "<as received>",
   "verdict": "rejected",
-  "rulesVersion": "0.8.9",
+  "rulesVersion": "<the rules manifest's version, e.g. 0.8.9>",
   "items": [
     {
       "itemId": "<item uuid>",
@@ -107,8 +107,13 @@ Published on the events topic, one per collection and attempt:
   also for one you already have or that is no longer the latest.
 - The Builder's schema requires `validationId`, `collectionId`, `verdict`, `rulesVersion` and `items`; per item
   `itemId`, `contentHash`, `passed` and `findings`; per finding `rule`, `check`, `severity` and `message`. It takes at
-  most 50 items and 1000 findings, in a body of at most 5 MB. Unknown top-level keys are dropped; unknown keys in an
+  most 50 items and 1000 findings per item, in a body of at most 5 MB. Unknown top-level keys are dropped; unknown keys in an
   item or a finding are kept.
+- What gets a signed, readable result a 400: a `collectionId` in the body that differs from the one in the path, or a
+  field over the schema's bounds. Ids and `rulesVersion` match `^[A-Za-z0-9._:+-]+$` and are at most 64 characters;
+  `contentHash`, `rule`, `check` and `reason` at most 256; `where` 1024; `docs` 2048; `message`, `fix` and `error`
+  10000; `visualSummary` 50000. A body over 5 MB gets a 413, which the job also takes as a refusal. A collection that
+  is busy gets a 503, which the job posts again. An unknown or deleted collection gets 204.
 
 ### Authenticating the callback
 
@@ -132,12 +137,14 @@ Compute it over the raw body, before JSON parsing.
 
 ## 3. What the Builder does with it
 
-How builder-server (`src/Curation/AutoCuration.*`) behaves around the contract. It is the Builder's to change; it is
+How builder-server (`src/Curation/AutoCuration.*`) behaves around the contract, last checked against its `master`
+at `2eca185`. It is the Builder's to change; it is
 written here because it decides what a missing or refused answer costs.
 
 - **Two feature flags.** `builder-auto-curation`: the Builder sends requests. `builder-auto-curation-review-flow`: the
   verdicts are stored and act, creators see them, and the limit and the sweep below apply. With only the first, a
-  verdict is logged and nothing follows from it. The callback route answers under both.
+  verdict is logged and nothing follows from it. The first sends nothing unless the Builder's SNS topic is configured,
+  and the second does nothing unless the first is on. The callback route answers whatever the flags.
 - **The verdicts.** `passed` never approves: the collection waits for a curator. `rejected` marks the collection as
   rejected by the validator, and the creator sees the findings. `error` with `reason: "unsupported"` hands it to a
   curator; `error` with `retryable: true` is sent again; any other `error` goes to a curator. The Builder takes
@@ -147,7 +154,8 @@ written here because it decides what a missing or refused answer costs.
   collection needs a new review.
 - **The daily limit.** 5 automated reviews per creator per day, across all their collections, reset at 00:00 UTC.
   Publishing, a requested review and published changes count; runs the Builder starts on its own do not. Past the
-  limit a requested review is refused (429) and published changes go to a curator without an automated run.
+  limit a requested review is refused (429) and published changes go to a curator without an automated run. Runs
+  after an edit have their own cap: 5 per collection per day.
 - **The sweep.** Every 10 minutes the Builder looks for runs started more than 2 hours ago without a verdict, and for
   those that ended in a retryable error, and sends them again with a new `validationId` and the items' current
   content: up to 3 times, within 7 days, unless a curator decided meanwhile. After the third it stops and tells the
