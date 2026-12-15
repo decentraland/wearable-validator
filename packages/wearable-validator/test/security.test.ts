@@ -137,7 +137,7 @@ it("stops decoding textures for QR codes once the item's scan budget is spent", 
     const result = await validate(repeatedImageGlb(pngBytes(64, 64), 5), { checks: ["qr-code"] });
     const skipped = result.findings.filter((finding) => finding.check === "qr-code");
     assert.equal(skipped.length, 1);
-    assert.match(skipped[0].message, /^3 textures were not scanned/);
+    assert.match(skipped[0].message, /^3 textures were not checked for QR codes/);
   } finally {
     manifest.images.maxScanPixels = pixels;
   }

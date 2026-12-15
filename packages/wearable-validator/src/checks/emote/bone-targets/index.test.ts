@@ -46,7 +46,7 @@ describe("bone-targets (E-03)", () => {
     const result = await validate(await io.writeBinary(doc), { checks: ["bone-targets"], itemType: "emote" });
     const errors = of(result, "bone-targets");
     assert.equal(errors.length, 1);
-    assert.match(errors[0].message, /"CTRL_Avatar_Bone0", .* \(\+35 more\), which are not canonical/);
+    assert.match(errors[0].message, /"CTRL_Avatar_Bone0", .* \(\+35 more\), which aren't bones of the Decentraland avatar/);
     assert.equal((errors[0].data as { nodes: string[] }).nodes.length, 40);
   });
 

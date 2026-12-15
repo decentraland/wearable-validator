@@ -58,7 +58,7 @@ describe("texture-size (M-03)", () => {
     const findings = found(result, "texture-size");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "warning");
-    assert.match(findings[0].message, /power of two/);
+    assert.match(findings[0].message, /Sizes of 256, 512 or 1024/);
   });
 
   it("passes a 1024×1024 texture", async () => {
@@ -86,7 +86,7 @@ describe("texture-size (M-03)", () => {
     const findings = found(result, "texture-size");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
-    assert.match(findings[0].message, /alpha/);
+    assert.match(findings[0].message, /transparent background/);
   });
 
   it("warns once with category-unknown on a bare GLB without a hint", async () => {

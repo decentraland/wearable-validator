@@ -16,7 +16,7 @@ describe("hides-replaces (M-12)", () => {
     const findings = found(result, "hides-replaces");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "warning");
-    assert.match(findings[0].message, /own category "hat"\. An item cannot hide itself/);
+    assert.match(findings[0].message, /own category, "hat"\. An item can't hide itself/);
     assert.doesNotMatch(findings[0].message, /harmless/);
   });
 
@@ -81,7 +81,7 @@ describe("hides-replaces (M-12)", () => {
     });
     const self = found(await validate(await zip("hat", ["hat", "hair"]), CHECK), "hides-replaces");
     assert.equal(self.length, 1);
-    assert.match(self[0].message, /own category "hat"/);
+    assert.match(self[0].message, /own category, "hat"/);
     const skin = await validate(await zip("skin", skinMustHide), CHECK);
     assert.equal(status(skin, "hides-replaces"), "passed");
     assert.equal(skin.checks[0].measured, `hides ${skinMustHide.length} · replaces 0`);

@@ -66,14 +66,14 @@ export const triangleCount: CheckDefinition = {
           finding(meta, within ? "warning" : "error",
             within
               ? `"${model.mainFile}" has ${total} triangles, ${over}% over the limit of ${limit}${pooled}. Up to ${tolerated}% over (${limit + margin}) is accepted with a warning; trim geometry to stay within the budget.`
-              : `"${model.mainFile}" has ${total} triangles, ${over}% over the limit of ${limit}${pooled}; up to ${tolerated}% over (${limit + margin}) is accepted. ${category === "skin" ? "Remove geometry." : "Remove geometry, or hide more slots to pool their budgets."}`,
+              : `"${model.mainFile}" has ${total} triangles, ${over}% over the limit of ${limit}${pooled}; up to ${tolerated}% over (${limit + margin}) is accepted. ${category === "skin" ? "Remove geometry." : "Remove geometry, or hide more categories in the Builder (Overrides): each hidden category adds its triangle budget to this item."}`,
             { where: model.mainFile, measured: total, limit, data: { category, hides: [...hides], tolerated: limit + margin } })
         );
       }
       if (hasStripOrFan) {
         findings.push(
           finding(meta, "warning",
-            `"${model.mainFile}" uses TRIANGLE_STRIP/FAN primitives — these count as vertices−2 triangles per glTF, but most exporters emit plain triangle lists. Re-export with triangles for predictable counting.`,
+            `"${model.mainFile}" stores part of its geometry as triangle strips or fans, which some tools count differently. Export it again as plain triangles, the default in Blender, so the triangle count is the same everywhere.`,
             { where: model.mainFile })
         );
       }

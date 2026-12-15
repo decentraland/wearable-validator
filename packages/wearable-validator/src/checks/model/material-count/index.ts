@@ -35,7 +35,7 @@ export const materialCount: CheckDefinition = {
         const hint = isSkin || special || mats.length > allowedWithExtra ? "" : ` Up to ${allowedWithExtra} are accepted only when one of them is emissive or transparent.`;
         findings.push(
           finding(meta, "error",
-            `"${model.mainFile}" uses ${mats.length} materials; the limit is ${limit}${why} (the skin material excluded: any with "${materials.skinNameToken}" in its name, such as ${materials.avatarSkinMat}).${hint} Merge meshes so they share at most ${limit} materials.`,
+            `"${model.mainFile}" uses ${mats.length} materials and the limit is ${limit}${why}. The avatar's skin material doesn't count (any material with "${materials.skinNameToken}" in its name, such as ${materials.avatarSkinMat}).${hint} Join meshes so they share at most ${limit} materials.`,
             { where: model.mainFile, measured: mats.length, limit, data: { materials: mats.map((m) => m.getName()) } })
         );
       }

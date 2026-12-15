@@ -28,28 +28,28 @@ export const representations: CheckDefinition = {
     const findings: Finding[] = [];
     const reps = ctx.item.representations ?? [];
     if (reps.length === 0) {
-      findings.push(finding(meta, "error", "The item declares no body-shape representation — it needs at least one (BaseMale and/or BaseFemale)."));
+      findings.push(finding(meta, "error", "The item has no model for any body shape. Add a model for at least one of the two avatar body shapes (BaseMale, BaseFemale)."));
       return findings;
     }
     reps.forEach((rep, index) => {
       const where = rep.bodyShapes.join(", ") || `representation ${index + 1}`;
       if (rep.bodyShapes.length === 0) {
-        findings.push(finding(meta, "error", `Representation ${index + 1} lists no body shapes — every representation needs at least one.`, { where: `representation ${index + 1}` }));
+        findings.push(finding(meta, "error", `Model ${index + 1} of the item isn't assigned to a body shape. In the Builder, choose which body shape wears it, or both.`, { where: `representation ${index + 1}` }));
       }
       for (const shape of rep.bodyShapes) {
         if (!BodyShape.validate(shape)) {
-          findings.push(finding(meta, "error", `Unknown body shape "${shape}" — use BaseMale or BaseFemale's full body-shape URN.`, { where, measured: String(shape), limit: `${BodyShape.MALE} or ${BodyShape.FEMALE}` }));
+          findings.push(finding(meta, "error", `"${shape}" isn't one of the body shapes Decentraland avatars have today. Assign the model to BaseMale, BaseFemale or both.`, { where, measured: String(shape), limit: `${BodyShape.MALE} or ${BodyShape.FEMALE}` }));
         }
       }
       if (!rep.contents.includes(rep.mainFile)) {
-        findings.push(finding(meta, "error", `Representation "${where}" has mainFile "${rep.mainFile}" but does not list it in its contents.`, { where }));
+        findings.push(finding(meta, "error", `The "${where}" version uses "${rep.mainFile}" as its model, but that file isn't in its list of files. Upload the model for that body shape again.`, { where }));
       }
       if (!ctx.files.has(rep.mainFile)) {
-        findings.push(finding(meta, "error", `Representation "${where}" points at "${rep.mainFile}" but that file is not in the item.`, { where }));
+        findings.push(finding(meta, "error", `The "${where}" version uses "${rep.mainFile}" as its model, but that file isn't in the item. Upload the model for that body shape again.`, { where }));
       }
       for (const content of rep.contents) {
         if (content !== rep.mainFile && !ctx.files.has(content)) {
-          findings.push(finding(meta, "error", `Representation "${where}" lists "${content}" in its contents but that file is not in the item.`, { where }));
+          findings.push(finding(meta, "error", `The "${where}" version lists "${content}", but that file isn't in the item. Upload the item again with all its files.`, { where }));
         }
       }
     });

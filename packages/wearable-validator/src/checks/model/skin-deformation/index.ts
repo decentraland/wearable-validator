@@ -14,7 +14,7 @@ import { hasSkinnedPrimitive, poseDeltas, readSkinnedGeometryWithin, skinPositio
 import { wearableGeometryOnly } from "../../../logic/wearable-only.js";
 import { manifest, type Manifest } from "../../../manifest/index.js";
 import { finding, type CheckDefinition, type CheckExecution, type CheckMeta, type Finding } from "../../../types.js";
-import { WEARABLES } from "../../docs.js";
+import { BLENDER_TOOLKIT, WEARABLES } from "../../docs.js";
 
 const meta: CheckMeta = { name: "skin-deformation", group: "model", rule: "M-17", docs: `${WEARABLES}#skin-weighting` };
 
@@ -401,14 +401,14 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
   if (measurement.unweighted.length > 0) {
     findings.push(
       finding(meta, "warning",
-        `"${file}": ${listSome(measurement.unweighted.map((name) => `"${name}"`))} ${measurement.unweighted.length === 1 ? "is a skinned mesh" : "are skinned meshes"} without joints or weights, so no bone moves ${measurement.unweighted.length === 1 ? "it" : "them"}. Parent the mesh to the armature with weights (in Blender: select the mesh, then the armature, Ctrl+P → With Empty Groups or Automatic Weights) and paint it, or delete it if it is a leftover.`,
+        `"${file}": ${listSome(measurement.unweighted.map((name) => `"${name}"`))} ${measurement.unweighted.length === 1 ? "isn't" : "aren't"} attached to any bone, so ${measurement.unweighted.length === 1 ? "it" : "they"} won't move with the avatar. Attach ${measurement.unweighted.length === 1 ? "it" : "them"} to the armature (in Blender: Ctrl+P → With Automatic Weights), or delete ${measurement.unweighted.length === 1 ? "it if it is" : "them if they are"} a leftover.`,
         { where: file, measured: measurement.unweighted.length, data: { signal: "unweighted", meshes: measurement.unweighted } })
     );
   }
   if (measurement.invalidInfluences > 0) {
     findings.push(
       finding(meta, "error",
-        `"${file}": ${measurement.invalidInfluences} of ${measurement.vertices} vertices are weighted to a joint number the skin does not have. In-world they follow whatever bone sits at that number, or none. The export is damaged: export the model again from the original file (in Blender: File → Export → glTF 2.0).`,
+        `"${file}" was exported incorrectly: ${measurement.invalidInfluences} of ${measurement.vertices} vertices follow bones that aren't in the file. Export the model again from the original file.`,
         { where: file, measured: measurement.invalidInfluences, limit: 0, data: { signal: "joint-index", vertices: measurement.invalidInfluences } })
     );
   }
@@ -419,14 +419,14 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
     const severity = share >= errorShare ? "error" : "warning";
     findings.push(
       finding(meta, severity,
-        `"${file}": the skin lists its joints in another order than the avatar's skeleton: ${order.joints} ${order.joints === 1 ? "joint is" : "joints are"} out of place. Most of the weight on them is on "${order.name}", which the file has at position ${order.slot}, where the avatar has "${order.expected}". In-world, bones are matched by position, not by name, so the ${order.vertices} of ${measurement.vertices} vertices (${percentBeside(share, errorShare)}) weighted to those joints follow other bones and land up to ${round(order.maxOffset)} m out of place, worst on mesh "${order.node}" — ${severity === "error" ? `${percent(errorShare)} of the mesh or more fails` : `under ${percent(errorShare)} of the mesh, so this is a warning`}. It looks right in Blender and in the Builder preview, which match by name. Skin the mesh to the official armature (Avatar_File.blend) instead of a rebuilt or re-imported one, and export again.`,
+        `"${file}": the bones are in a different order than in the avatar, so in-world parts of the item follow the wrong bones, even if it looks right in Blender and in the Builder preview. Rig it on the official armature (Avatar_File.blend) and export again. (${order.vertices} of ${measurement.vertices} vertices, ${percentBeside(share, errorShare)}, up to ${round(order.maxOffset)} m off; worst on "${order.node}", where "${order.name}" takes the place of "${order.expected}".)`,
         { where: file, measured: roundBeside(share, errorShare), limit: errorShare, data: { signal: "joint-order", vertices: order.vertices, offsetMeters: round(order.maxOffset), joints: order.joints, position: order.slot, bone: order.name, expected: order.expected, mesh: order.node } })
     );
   }
   if (bind.vertices > 0) {
     findings.push(
       finding(meta, "error",
-        `"${file}": ${bind.vertices} of ${measurement.vertices} vertices are bound to bones that do not stand where the avatar's bones stand, so the avatar pulls the mesh out of shape: up to ${round(bind.maxOffset)} m, worst around "${bind.bone}" on mesh "${bind.node}" (allowed ${tolerance} m). It can look right in Blender and still collapse in-world. Rig the mesh on the official armature (Avatar_File.blend) without moving, scaling or re-orienting its bones, apply the armature's transforms, and export again.`,
+        `"${file}": the model's bones aren't where the avatar's bones are, so the avatar pulls the item out of shape in-world. Rig it on the official armature (Avatar_File.blend) without moving, scaling or rotating its bones, and export again. (${bind.vertices} of ${measurement.vertices} vertices, up to ${round(bind.maxOffset)} m, worst around "${bind.bone}" on "${bind.node}"; allowed ${tolerance} m.)`,
         { where: file, measured: round(bind.maxOffset), limit: tolerance, data: { signal: "bind-pose", vertices: bind.vertices, bone: bind.bone, mesh: bind.node } })
     );
   }
@@ -436,7 +436,7 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
     const limit = severity === "error" ? config.symmetry.errorShare : config.symmetry.warnShare;
     findings.push(
       finding(meta, severity,
-        `"${file}": the mesh is the same on both sides, but ${symmetry.differing} of ${symmetry.pairs} mirrored vertices (${percentBeside(symmetry.share, config.symmetry.errorShare)}) are weighted differently from their mirror — the limit is ${percent(limit)}. Mostly, the left side follows "${symmetry.bone}" where the right side follows "${symmetry.mirrorBone}", so one side collapses or stretches when the avatar moves. Repaint that side, or copy the good side over (in Blender Weight Paint: Weights → Mirror, or a Mirror modifier with Vertex Groups on), and export again.`,
+        `"${file}": the left and right sides are weighted differently, so one side will collapse or stretch when the avatar moves. Copy the good side over (in Blender, Weight Paint: Weights → Mirror) and export again. (${symmetry.differing} of ${symmetry.pairs} mirrored vertices differ, ${percentBeside(symmetry.share, config.symmetry.errorShare)}; limit ${percent(limit)}. Left follows "${symmetry.bone}", right follows "${symmetry.mirrorBone}".)`,
         { where: file, measured: roundBeside(symmetry.share, config.symmetry.errorShare), limit, data: { signal: "symmetry", vertices: symmetry.differing, bone: symmetry.bone, mirrorBone: symmetry.mirrorBone } })
     );
   }
@@ -447,7 +447,7 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
   if (gross) {
     findings.push(
       finding(meta, gross.local ? "error" : "warning",
-        `"${file}": ${gross.label}, ${percentBeside(gross.grossShare, config.stretch.grossEdgeShare)} of the mesh's edges stretch by ${config.stretch.grossGrowthMeters} m or more (up to ${round(gross.maxGrowth)} m) — the limit is ${percent(config.stretch.grossEdgeShare)}. The worst is on mesh "${gross.node}", between vertices that follow "${gross.bones[0]}" and "${gross.bones[1]}": neighbouring vertices are weighted to bones that move apart. Check the vertex groups are assigned to the right bones and repaint so weights blend smoothly between them.`,
+        `"${file}": ${gross.label}, a large part of the item stretches. Check that each part is attached to the right bone and smooth the weights. (${percentBeside(gross.grossShare, config.stretch.grossEdgeShare)} of the edges stretch ${config.stretch.grossGrowthMeters} m or more, up to ${round(gross.maxGrowth)} m; limit ${percent(config.stretch.grossEdgeShare)}. Worst on "${gross.node}", between "${gross.bones[0]}" and "${gross.bones[1]}".)`,
         { where: file, measured: roundBeside(gross.grossShare, config.stretch.grossEdgeShare), limit: config.stretch.grossEdgeShare, data: { signal: "stretch", pose: gross.pose, growthMeters: round(gross.maxGrowth), mesh: gross.node, bones: gross.bones } })
     );
   }
@@ -456,7 +456,7 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
     if (local) {
       findings.push(
         finding(meta, "warning",
-          `"${file}": ${local.label}, ${local.localEdges} edges stretch by ${config.stretch.localGrowthMeters} m or more (up to ${round(local.maxGrowth)} m), which shows as a spike or a part pulled away from the body. The worst is on mesh "${local.node}", between vertices that follow "${local.bones[0]}" and "${local.bones[1]}". Weight that part to the bone of the piece it hangs from, or smooth the weights between the two bones, and check it in that pose.`,
+          `"${file}": ${local.label}, a small part of the item pulls away from the body as a spike. Attach it to the bone of the piece it hangs from, or smooth the weights. (${local.localEdges} edges stretch ${config.stretch.localGrowthMeters} m or more, up to ${round(local.maxGrowth)} m. Worst on "${local.node}", between "${local.bones[0]}" and "${local.bones[1]}".)`,
           { where: file, measured: local.localEdges, limit: config.stretch.localMinEdges, data: { signal: "spike", pose: local.pose, edges: local.localEdges, growthMeters: round(local.maxGrowth), mesh: local.node, bones: local.bones } })
       );
     }
@@ -465,7 +465,7 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
   if (category && categories.includes(category) && headShare !== null && headShare < minWeightShare) {
     findings.push(
       finding(meta, "warning",
-        `"${file}": this item is worn on the head (${category}), but only ${percentBeside(headShare, minWeightShare)} of its weight is on the head bone "${bone}" — expected at least ${percent(minWeightShare)}. It will not follow the head when the head turns or nods. Weight the item to "${bone}".`,
+        `"${file}": this ${category} won't follow the head when it turns or nods: only ${percentBeside(headShare, minWeightShare)} of its weight is on the head bone (at least ${percent(minWeightShare)} expected). Attach it to "${bone}".`,
         { where: file, measured: roundBeside(headShare, minWeightShare), limit: minWeightShare, data: { signal: "head-follow", bone } })
     );
   }
@@ -491,7 +491,7 @@ export const skinDeformation: CheckDefinition = {
   title: "Skin deformation",
   describe: "A skinned mesh keeps its shape on the avatar: joints in the avatar's order, bound to the avatar's bind pose, weighted the same on both sides, and without parts that stretch or stay behind in standard poses.",
   explanation: "The avatar moves your mesh with its own bones. If the file lists its joints in another order than the avatar's skeleton, was bound to a different skeleton pose, lost its weights on one side, or has a part weighted to the wrong bone, it collapses, stretches or spikes as soon as the avatar moves, even when it looks right in Blender.",
-  fix: `Rig on the official armature from the Blender toolkit (Avatar_File.blend) without moving, scaling or re-orienting its bones, and apply the armature's transforms before export. In Weight Paint, check both sides are painted (Weights → Mirror), that small hanging parts follow the bone of the piece they hang from, and that head items are weighted to ${manifest.skinDeformation.headFollow.bone}. Then pose the armature (arms down, arms up, head turned) and look for spikes.`,
+  fix: `Rig on the official armature from the Blender toolkit (Avatar_File.blend, ${BLENDER_TOOLKIT}) without moving, scaling or re-orienting its bones, and apply the armature's transforms before export. In Weight Paint, check both sides are painted (Weights → Mirror), that small hanging parts follow the bone of the piece they hang from, and that head items are weighted to ${manifest.skinDeformation.headFollow.bone}. Then pose the armature (arms down, arms up, head turned) and look for spikes.`,
   details: DETAILS,
   appliesTo: (ctx) => {
     const base = wearableGeometryOnly(ctx);

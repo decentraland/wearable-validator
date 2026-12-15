@@ -65,7 +65,7 @@ describe("hides-coverage (M-16)", () => {
     const findings = found(result, "hides-coverage");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
-    assert.match(findings[0].message, /hides the hands but models neither hand: .*left hand 0, right hand 0/);
+    assert.match(findings[0].message, /hides the hands but models neither hand, .*left hand 0, right hand 0/);
     assert.equal(findings[0].limit, `≥ ${minHandVertices} per hand`);
   });
 
@@ -116,7 +116,7 @@ describe("hides-coverage (M-16)", () => {
     const top = await span(0.5, 0.85);
     const defaulted = found(await validate(entity("upper_body", [], top), CHECK), "hides-coverage");
     assert.equal(defaulted.length, 1);
-    assert.match(defaulted[0].message, /the engine hides them under an upper body/);
+    assert.match(defaulted[0].message, /an upper body hides them by default/);
     assert.match(defaulted[0].message, /Save the item again in the Builder/);
     assert.doesNotMatch(defaulted[0].message, /unselect Hands/);
     const kept = await validate(entity("upper_body", [], top, { removesDefaultHiding: ["hands"] }), CHECK);

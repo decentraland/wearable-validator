@@ -44,21 +44,21 @@ export const thumbnail: CheckDefinition = {
     const header = imageDimensions(bytes);
     if (header && (header.width > thumbnailMaxSize || header.height > thumbnailMaxSize)) {
       const dims = `${header.width}×${header.height}`;
-      f("error", `Thumbnail is ${dims} — no dimension may exceed ${thumbnailMaxSize}px.`, { measured: dims, limit: `${thumbnailMaxSize}×${thumbnailMaxSize}` });
+      f("error", `The thumbnail is ${dims} and the maximum is ${thumbnailMaxSize}×${thumbnailMaxSize}. Resize it and upload it again.`, { measured: dims, limit: `${thumbnailMaxSize}×${thumbnailMaxSize}` });
       return findings;
     }
     const img = decodePngSafe(bytes);
     if (!img) {
-      f("error", `Thumbnail "${path}" could not be decoded — re-export it as a standard PNG.`);
+      f("error", `The thumbnail "${path}" can't be opened as an image. Export it again as a standard PNG.`);
       return findings;
     }
     if (img.width !== img.height) {
-      f("warning", `Thumbnail is ${img.width}×${img.height} — it should be square.`, { measured: `${img.width}×${img.height}` });
+      f("warning", `The thumbnail is ${img.width}×${img.height}, and it should be square. Export it with the same width and height.`, { measured: `${img.width}×${img.height}` });
     }
 
     const rgba = hasAlpha(img) ? pngToRgba(img) : undefined;
     if (!rgba) {
-      f("warning", "Thumbnail has no transparency — the background should be transparent. Export as a PNG with an alpha channel.");
+      f("warning", "The thumbnail has a solid background, and it should be transparent. Export it as a PNG with a transparent background.");
     } else {
       const { alphaThreshold, minTransparentBorderRatio } = ctx.manifest.thumbnail;
       const ratio = transparentBorderRatio(rgba, img.width, img.height, alphaThreshold);

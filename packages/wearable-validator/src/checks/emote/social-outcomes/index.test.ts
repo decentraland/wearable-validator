@@ -26,7 +26,7 @@ describe("social-outcomes (E-09)", () => {
     const result = await runSocial({ startAnimation: ["Wave_Avatar"] });
     const errors = of(result, "social-outcomes").filter((f) => f.severity === "error");
     assert.equal(errors.length, 1);
-    assert.match(errors[0].message, /startAnimation/);
+    assert.match(errors[0].message, /start animation but no outcomes/);
   });
 
   it("errors when an outcome references a clip missing from the GLB", async () => {

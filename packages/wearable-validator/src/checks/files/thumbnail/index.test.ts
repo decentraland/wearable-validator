@@ -71,7 +71,7 @@ describe("thumbnail (S-06)", () => {
     const noAlpha = only((await validate(await syntheticZip({ thumbnail: pngBytes(256, 256, true, 3) }), { checks: ["thumbnail"] })).findings, "thumbnail");
     assert.equal(noAlpha.length, 1);
     assert.equal(noAlpha[0].severity, "warning");
-    assert.match(noAlpha[0].message, /no transparency/);
+    assert.match(noAlpha[0].message, /solid background/);
 
     const opaque = only((await validate(await syntheticZip({ thumbnail: pngBytes(256, 256, true) }), { checks: ["thumbnail"] })).findings, "thumbnail");
     assert.equal(opaque.length, 1);

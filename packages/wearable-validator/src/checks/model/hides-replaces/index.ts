@@ -55,14 +55,14 @@ export const hidesReplaces: CheckDefinition = {
     for (const { where, values: hides } of selfIn("hides")) {
       findings.push(
         finding(meta, "warning",
-          `${where ? `"${where}": ` : ""}hides includes the item's own category "${category}". An item cannot hide itself, so this entry does nothing. Remove "${category}" from hides, and check that the rest of the list hides only what the item covers.`,
+          `${where ? `"${where}": ` : ""}the item is set to hide its own category, "${category}". An item can't hide itself, so this does nothing. In the Builder, under Overrides, unselect "${category}", and check that the item only hides what it covers.`,
           { where, measured: category, data: { category, hides } })
       );
     }
     for (const { where, values: replaces } of selfIn("replaces")) {
       findings.push(
         finding(meta, "warning",
-          `${where ? `"${where}": ` : ""}replaces includes the item's own category "${category}". An item cannot replace itself, so this entry does nothing (replaces is deprecated by ADR-239). Remove "${category}" from replaces.`,
+          `${where ? `"${where}": ` : ""}the item is set to replace its own category, "${category}". An item can't replace itself, so this does nothing. Remove "${category}" from the list of replaced categories.`,
           { where, measured: category, data: { category, replaces } })
       );
     }

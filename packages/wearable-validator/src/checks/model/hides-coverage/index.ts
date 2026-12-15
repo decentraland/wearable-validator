@@ -171,12 +171,12 @@ export const hidesCoverage: CheckDefinition = {
           const listed = hides.includes("hands") || replaces.includes("hands");
           const why = listed
             ? "hides the hands"
-            : "is worn with the hands hidden: the engine hides them under an upper body, or an item that hides the upper body, unless the item keeps them (removesDefaultHiding),";
+            : "is worn with the hands hidden (an upper body hides them by default)";
           const remedy = listed
-            ? "In the Builder, under Overrides → Base Body, unselect Hands; keep it only if the model includes both hands, skinned to Avatar_LeftHand / Avatar_RightHand and their finger bones."
-            : "Save the item again in the Builder, which keeps the hands visible under an upper body, or model both hands, skinned to Avatar_LeftHand / Avatar_RightHand and their finger bones.";
+            ? "In the Builder, under Overrides → Base Body, unselect Hands, or model both hands."
+            : "Save the item again in the Builder, which keeps the hands visible, or model both hands.";
           findings.push(finding(meta, "error",
-            `"${model.mainFile}" ${why} but models ${what}: vertices at the hands are ${counts}, and each hand needs at least ${hand.minVertices}. Worn, the avatar's ${missing.length === 2 ? "arms end" : `${missing[0]} arm ends`} at the wrist. ${remedy}`,
+            `"${model.mainFile}" ${why} but models ${what}, so the avatar's ${missing.length === 2 ? "arms end" : `${missing[0]} arm ends`} at the wrist. ${remedy} (Vertices at the hands: ${counts}; each hand needs at least ${hand.minVertices}.)`,
             { where: model.mainFile, measured: counts, limit: `≥ ${hand.minVertices} per hand`, data: { part: "hands", left: hands.left ?? "not measured", right: hands.right ?? "not measured", byDefault: !listed } }));
         }
       }

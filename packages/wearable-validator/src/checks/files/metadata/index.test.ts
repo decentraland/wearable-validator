@@ -40,7 +40,7 @@ describe("metadata (S-03)", () => {
     const warnings = findings.filter(f => f.severity === "warning");
     assert.equal(warnings.length, 1);
     assert.deepEqual(warnings[0].data?.fields, ["name"]);
-    assert.match(warnings[0].message, /embedded manifest/);
+    assert.match(warnings[0].message, /file inside the zip was ignored/);
     assert.ok(findings.some(f => f.severity === "error" && f.where === "id"));
   });
 

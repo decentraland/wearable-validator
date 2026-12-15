@@ -2,7 +2,7 @@
 import { isGlb, readModelJson } from "../../../logic/gltf.js";
 import { isFacial } from "../../../logic/facial.js";
 import { finding, type CheckDefinition, type CheckMeta, type Finding } from "../../../types.js";
-import { WEARABLES } from "../../docs.js";
+import { BLENDER_TOOLKIT, WEARABLES } from "../../docs.js";
 
 const meta: CheckMeta = { name: "gltf-hygiene", group: "files", rule: "S-10", docs: `${WEARABLES}#building-3d-models-for-wearables` };
 
@@ -53,7 +53,7 @@ export const gltfHygiene: CheckDefinition = {
       const cameras = json.cameras;
       if (Array.isArray(cameras) && cameras.length > 0) {
         findings.push(
-          finding(meta, "error", `"${where}" contains ${cameras.length} camera(s) — remove cameras before exporting; they are not allowed in item GLBs.`, {
+          finding(meta, "error", `"${where}" has ${cameras.length} camera(s), and cameras aren't allowed in items. Delete them, or export only the objects of the item (in Blender's glTF export: Include → Selected Objects).`, {
             where,
             measured: cameras.length
           })
@@ -63,13 +63,13 @@ export const gltfHygiene: CheckDefinition = {
       const required = Array.isArray(json.extensionsRequired) ? (json.extensionsRequired as string[]) : [];
       if (used.includes(LIGHTS_EXTENSION) || required.includes(LIGHTS_EXTENSION)) {
         findings.push(
-          finding(meta, "error", `"${where}" contains lights (${LIGHTS_EXTENSION}) — remove lights before exporting; they are not allowed in item GLBs.`, { where })
+          finding(meta, "error", `"${where}" has lights, and lights aren't allowed in items. Delete them, or export only the objects of the item (in Blender's glTF export: Include → Selected Objects).`, { where })
         );
       }
       for (const ext of required) {
         if (ext === LIGHTS_EXTENSION || allowlist.has(ext)) continue;
         findings.push(
-          finding(meta, "error", `"${where}" requires the extension "${ext}", which renderers are not guaranteed to support — export without it. Allowed: ${[...allowlist].join(", ")}.`, {
+          finding(meta, "error", `"${where}" needs the glTF feature "${ext}" to be displayed, and Decentraland doesn't support it, so the item may not load. Export the model without it. Supported: ${[...allowlist].join(", ")}.`, {
             where,
             data: { extension: ext }
           })
@@ -78,7 +78,7 @@ export const gltfHygiene: CheckDefinition = {
       for (const ext of used) {
         if (ext === LIGHTS_EXTENSION || allowlist.has(ext) || required.includes(ext)) continue;
         findings.push(
-          finding(meta, "warning", `"${where}" uses the extension "${ext}", which is outside the supported set — it may be ignored by renderers.`, {
+          finding(meta, "warning", `"${where}" uses the glTF feature "${ext}", which Decentraland doesn't support. It is ignored, so the item may look different in-world than in your 3D tool. Export the model without it.`, {
             where,
             data: { extension: ext }
           })
@@ -96,7 +96,7 @@ export const gltfHygiene: CheckDefinition = {
             finding(
               meta,
               "warning",
-              `"${where}"'s root node "${node.getName()}" is rotated ±90° about X — this looks like a Z-up export. Export with Y-up (the Blender toolkit does this automatically).`,
+              `"${where}" looks like it was exported with Z pointing up: "${node.getName()}" is rotated 90°, so the item may appear lying down in-world. Export it with "+Y Up" turned on. The Blender toolkit does this for you: ${BLENDER_TOOLKIT}`,
               { where, data: { node: node.getName() } }
             )
           );

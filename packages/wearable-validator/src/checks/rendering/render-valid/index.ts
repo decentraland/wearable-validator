@@ -84,11 +84,11 @@ export const renderValid: CheckDefinition = {
       const evidence = { where: capture.request.mainFile, measured: drawn(ratio), evidence: [{ captureId: capture.request.id }] };
       if (ratio < minSubjectRatio) {
         findings.push(finding(meta, "error",
-          `"${capture.request.mainFile}" renders as nothing visible on ${shape}: ${drawn(ratio)} of the frame is drawn, the floor is ${percent(minSubjectRatio)}. Re-export with textures embedded and materials assigned, at avatar scale.`,
+          `"${capture.request.mainFile}" is almost invisible when worn on ${shape}: it fills ${drawn(ratio)} of the picture, and the minimum is ${percent(minSubjectRatio)}. Check that the textures are embedded, the materials are assigned and the model is at the avatar's scale, then export again.`,
           { ...evidence, limit: `≥ ${percent(minSubjectRatio)}` }));
       } else if (ratio < warnSubjectRatio) {
         findings.push(finding(meta, "warning",
-          `"${capture.request.mainFile}" draws only ${drawn(ratio)} of the frame on ${shape}. That is normal for small accessories and thin bands; if the item should look bigger, check its scale against the avatar in your 3D tool.`,
+          `"${capture.request.mainFile}" looks very small when worn on ${shape}: it fills ${drawn(ratio)} of the picture. That is normal for small accessories; if it should look bigger, check its scale against the avatar in your 3D tool.`,
           { ...evidence, limit: `≥ ${percent(warnSubjectRatio)}` }));
       }
     }

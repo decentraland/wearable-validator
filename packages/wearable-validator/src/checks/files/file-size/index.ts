@@ -30,7 +30,7 @@ export const fileSize: CheckDefinition = {
         finding(
           meta,
           "error",
-          `The item totals ${mb(total)} MB; the limit for ${label} is ${mb(limit)} MB — the thumbnail and rarity image count toward it (ADR-246). Reduce textures or geometry.`,
+          `The item is ${mb(total)} MB and the limit for ${label} is ${mb(limit)} MB. The thumbnail and the rarity image count too. Make the textures smaller or remove geometry.`,
           { measured: total, limit, data: { includesThumbnailAndRarityImage: true } }
         )
       );
@@ -47,7 +47,7 @@ export const fileSize: CheckDefinition = {
           finding(
             meta,
             "error",
-            `The model "${path}" alone is ${mb(bytes.length)} MB; it must stay under ${mb(modelLimit)} MB to leave room for the thumbnail and rarity image.`,
+            `The model "${path}" is ${mb(bytes.length)} MB. It has to stay under ${mb(modelLimit)} MB to leave room for the thumbnail and the rarity image. Make the textures smaller or remove geometry.`,
             { where: path, measured: bytes.length, limit: modelLimit }
           )
         );

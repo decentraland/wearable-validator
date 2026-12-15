@@ -58,7 +58,7 @@ describe("gltf-hygiene (S-10)", () => {
       const findings = only((await validate(zip, { checks: ["gltf-hygiene"] })).findings, "gltf-hygiene");
       assert.equal(findings.length, 1);
       assert.equal(findings[0].severity, "warning");
-      assert.match(findings[0].message, /Z-up/);
+      assert.match(findings[0].message, /Z pointing up.*dcl-blender-toolkit/);
     } finally {
       gltfConfig.zUpHeuristic = false;
     }

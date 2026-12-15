@@ -17,7 +17,7 @@ describe("smart-wearable (S-11)", () => {
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
     assert.equal(findings[0].where, "stray.txt");
-    assert.match(findings[0].message, /0-byte/);
+    assert.match(findings[0].message, /empty file/);
   });
 
   it("errors when scene.json points at a missing bundle", async () => {
@@ -82,6 +82,6 @@ describe("smart-wearable (S-11)", () => {
 
   it("refuses a scene.json that is not a JSON object", async () => {
     const zip = await syntheticZip({ extraFiles: { "scene.json": enc("null"), "game.js": enc("//bundle") } });
-    assert.match(only((await validate(zip, { checks: ["smart-wearable"] })).findings, "smart-wearable")[0].message, /not a valid scene definition/);
+    assert.match(only((await validate(zip, { checks: ["smart-wearable"] })).findings, "smart-wearable")[0].message, /can't be read as a scene description/);
   });
 });

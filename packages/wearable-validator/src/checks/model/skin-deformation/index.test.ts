@@ -42,7 +42,7 @@ describe("skin-deformation (M-17)", () => {
       assert.equal(findings[0].limit, config.bindPoseToleranceMeters);
       assert.ok((findings[0].measured as number) > config.bindPoseToleranceMeters);
       assert.equal(findings[0].where, "model.glb");
-      assert.match(findings[0].message, /do not stand where the avatar's bones stand/);
+      assert.match(findings[0].message, /bones aren't where the avatar's bones are/);
       assert.match(findings[0].message, /official armature/);
       assert.match(result.checks[0].measured ?? "", /^out of shape by .* m on the avatar$/);
     });
@@ -80,7 +80,7 @@ describe("skin-deformation (M-17)", () => {
       assert.equal(found.limit, config.jointOrder.errorShare);
       assert.ok((found.measured as number) >= config.jointOrder.errorShare);
       assert.ok((found.data?.offsetMeters as number) > config.bindPoseToleranceMeters);
-      assert.match(found.message, /matched by position, not by name/);
+      assert.match(found.message, /bones are in a different order than in the avatar/);
       assert.match(found.message, /official armature/);
     });
 
@@ -114,8 +114,7 @@ describe("skin-deformation (M-17)", () => {
       assert.equal(findings[0].limit, config.jointOrder.errorShare);
       assert.ok((findings[0].measured as number) < config.jointOrder.errorShare);
       assert.equal(findings[0].data?.vertices, 9);
-      assert.match(findings[0].message, /9 of 441 vertices \(2%\)/);
-      assert.match(findings[0].message, /so this is a warning/);
+      assert.match(findings[0].message, /9 of 441 vertices, 2%/);
     });
 
     it("errors once the share reaches the limit", async () => {
@@ -238,7 +237,7 @@ describe("skin-deformation (M-17)", () => {
       const found = findings.find((f) => f.data?.signal === "joint-index");
       assert.equal(found?.severity, "error");
       assert.equal(found?.data?.vertices, 3);
-      assert.match(found?.message ?? "", /a joint number the skin does not have/);
+      assert.match(found?.message ?? "", /follow bones that aren't in the file/);
       assert.equal(status(result, "skin-deformation"), "failed");
     });
 
@@ -272,7 +271,7 @@ describe("skin-deformation (M-17)", () => {
       const { result, findings } = await run({ noWeights: true });
       assert.deepEqual(signals(findings), ["warning:unweighted"]);
       assert.deepEqual(findings[0].data?.meshes, ["Band"]);
-      assert.match(findings[0].message, /"Band" is a skinned mesh without joints or weights/);
+      assert.match(findings[0].message, /"Band" isn't attached to any bone/);
       assert.equal(status(result, "skin-deformation"), "warning");
     });
   });
@@ -292,7 +291,7 @@ describe("skin-deformation (M-17)", () => {
       assert.equal(found.severity, "warning");
       assert.ok((found.measured as number) < config.jointOrder.errorShare);
       assert.equal(found.measured, vertices / 10_000);
-      assert.match(found.message, new RegExp(`\\(${(vertices / 100).toString().replace(".", "\\.")}%\\)`));
+      assert.match(found.message, new RegExp(`, ${(vertices / 100).toString().replace(".", "\\.")}%,`));
     });
 
     it("a head share just under the limit does not read as the limit", () => {
@@ -427,7 +426,7 @@ describe("skin-deformation (M-17)", () => {
       assert.equal(symmetry.severity, "error");
       assert.equal(symmetry.limit, config.symmetry.errorShare);
       assert.ok((symmetry.measured as number) >= config.symmetry.errorShare);
-      assert.match(symmetry.message, /weighted differently from their mirror/);
+      assert.match(symmetry.message, /left and right sides are weighted differently/);
       assert.match(symmetry.message, /Weights → Mirror/);
       assert.equal(status(result, "skin-deformation"), "failed");
     });
@@ -467,7 +466,7 @@ describe("skin-deformation (M-17)", () => {
       assert.ok((findings[0].data?.growthMeters as number) >= config.stretch.localGrowthMeters);
       assert.deepEqual([...(findings[0].data?.bones as string[])].sort(), ["Avatar_LeftArm", "Avatar_Spine2"]);
       assert.match(findings[0].message, /with the arms /);
-      assert.match(findings[0].message, /mesh "Band"/);
+      assert.match(findings[0].message, /on "Band"/);
     });
 
     it("errors when most of a part's edges are torn between two bones", async () => {
@@ -477,7 +476,7 @@ describe("skin-deformation (M-17)", () => {
       assert.equal(findings[0].limit, config.stretch.grossEdgeShare);
       assert.ok((findings[0].measured as number) >= config.stretch.grossEdgeShare);
       assert.equal(config.poses.find((pose) => pose.name === findings[0].data?.pose)?.local, true);
-      assert.match(findings[0].message, /of the mesh's edges stretch by/);
+      assert.match(findings[0].message, /a large part of the item stretches/);
       assert.match(findings[0].message, /with the head /);
       assert.equal(status(result, "skin-deformation"), "failed");
     });
