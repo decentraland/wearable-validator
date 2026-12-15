@@ -83,7 +83,7 @@ export const metadata: CheckDefinition = {
           finding(
             meta,
             "warning",
-            `The details entered for the item and the wearable.json inside the zip are different in: ${fields.join(", ")}. The details entered for the item were used, and the file inside the zip was ignored. Check that they are the ones you want.`,
+            `The details entered for the item and the ${ctx.itemType === "emote" ? "emote.json" : "wearable.json"} inside the zip are different in: ${fields.join(", ")}. The details entered for the item were used, and the file inside the zip was ignored. Check that they are the ones you want.`,
             { data: { fields } }
           )
         );

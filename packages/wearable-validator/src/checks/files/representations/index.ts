@@ -33,6 +33,8 @@ export const representations: CheckDefinition = {
     }
     reps.forEach((rep, index) => {
       const where = rep.bodyShapes.join(", ") || `representation ${index + 1}`;
+      // the message names the body shape as creators know it (BaseMale), `where` keeps the full id
+      const version = rep.bodyShapes.map((shape) => String(shape).split(":").pop()).join(", ") || `model ${index + 1}`;
       if (rep.bodyShapes.length === 0) {
         findings.push(finding(meta, "error", `Model ${index + 1} of the item isn't assigned to a body shape. In the Builder, choose which body shape wears it, or both.`, { where: `representation ${index + 1}` }));
       }
@@ -42,14 +44,14 @@ export const representations: CheckDefinition = {
         }
       }
       if (!rep.contents.includes(rep.mainFile)) {
-        findings.push(finding(meta, "error", `The "${where}" version uses "${rep.mainFile}" as its model, but that file isn't in its list of files. Upload the model for that body shape again.`, { where }));
+        findings.push(finding(meta, "error", `The "${version}" version uses "${rep.mainFile}" as its model, but that file isn't in its list of files. Upload the model for that body shape again.`, { where }));
       }
       if (!ctx.files.has(rep.mainFile)) {
-        findings.push(finding(meta, "error", `The "${where}" version uses "${rep.mainFile}" as its model, but that file isn't in the item. Upload the model for that body shape again.`, { where }));
+        findings.push(finding(meta, "error", `The "${version}" version uses "${rep.mainFile}" as its model, but that file isn't in the item. Upload the model for that body shape again.`, { where }));
       }
       for (const content of rep.contents) {
         if (content !== rep.mainFile && !ctx.files.has(content)) {
-          findings.push(finding(meta, "error", `The "${where}" version lists "${content}", but that file isn't in the item. Upload the item again with all its files.`, { where }));
+          findings.push(finding(meta, "error", `The "${version}" version lists "${content}", but that file isn't in the item. Upload the item again with all its files.`, { where }));
         }
       }
     });

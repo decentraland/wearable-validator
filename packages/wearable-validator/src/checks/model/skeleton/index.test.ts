@@ -31,7 +31,7 @@ describe("skeleton (M-09)", () => {
     const findings = found(result, "skeleton");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
-    assert.match(findings[0].message, /extra bone.*Add Leaf Bones/);
+    assert.match(findings[0].message, /extra bone.*Delete the bones ending in _end/);
   });
 
   it("errors when core bones are missing from a skinned model", async () => {

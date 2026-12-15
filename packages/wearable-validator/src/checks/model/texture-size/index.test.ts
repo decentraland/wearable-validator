@@ -58,7 +58,7 @@ describe("texture-size (M-03)", () => {
     const findings = found(result, "texture-size");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "warning");
-    assert.match(findings[0].message, /Sizes of 256, 512 or 1024/);
+    assert.match(findings[0].message, /a power of two per side, such as 256, 512 or 1024/);
   });
 
   it("passes a 1024×1024 texture", async () => {

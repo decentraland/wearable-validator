@@ -401,7 +401,7 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
   if (measurement.unweighted.length > 0) {
     findings.push(
       finding(meta, "warning",
-        `"${file}": ${listSome(measurement.unweighted.map((name) => `"${name}"`))} ${measurement.unweighted.length === 1 ? "isn't" : "aren't"} attached to any bone, so ${measurement.unweighted.length === 1 ? "it" : "they"} won't move with the avatar. Attach ${measurement.unweighted.length === 1 ? "it" : "them"} to the armature (in Blender: Ctrl+P → With Automatic Weights), or delete ${measurement.unweighted.length === 1 ? "it if it is" : "them if they are"} a leftover.`,
+        `"${file}": ${listSome(measurement.unweighted.map((name) => `"${name}"`))} ${measurement.unweighted.length === 1 ? "isn't" : "aren't"} attached to any bone, so ${measurement.unweighted.length === 1 ? "it" : "they"} won't move with the avatar. Attach ${measurement.unweighted.length === 1 ? "it" : "them"} to the armature (in Blender: select the mesh, Shift-click the armature, then Ctrl+P → With Automatic Weights), or delete ${measurement.unweighted.length === 1 ? "it if it is" : "them if they are"} a leftover.`,
         { where: file, measured: measurement.unweighted.length, data: { signal: "unweighted", meshes: measurement.unweighted } })
     );
   }

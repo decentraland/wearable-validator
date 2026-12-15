@@ -75,7 +75,7 @@ describe("file-format (S-01)", () => {
     assert.equal(warnings.length, 2, "one for each PNG of the set");
     for (const w of warnings) {
       assert.equal(w.severity, "warning");
-      assert.match(w.message, /1000×1000\. Sizes of 256, 512 or 1024/);
+      assert.match(w.message, /1000×1000\. Sizes that are a power of two per side, such as 256, 512 or 1024/);
     }
     assert.equal(odd.findings.filter((f) => f.severity === "error").length, 0, "a warning does not stop the item");
     const even = await validate(await facialItem(FACIAL_MAX));

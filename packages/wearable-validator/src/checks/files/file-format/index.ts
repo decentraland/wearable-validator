@@ -37,7 +37,7 @@ function facialPngFindings(ctx: CheckContext, path: string): Finding[] {
     f("error", `"${path}" is ${img.width}×${img.height}, and images for eyes, eyebrows and mouth have to be square. Export it with the same width and height.`, { measured: `${img.width}×${img.height}` });
   } else if (!isPowerOfTwo(img.width)) {
     // texture-size gives this warning for textures inside a model, but it does not run on a PNG set (no model to read)
-    f("warning", `"${path}" is ${img.width}×${img.height}. Sizes of 256, 512 or 1024 pixels per side load faster and use less memory. Resize it to the nearest of those.`, {
+    f("warning", `"${path}" is ${img.width}×${img.height}. Sizes that are a power of two per side, such as 256, 512 or 1024 pixels, load faster and use less memory. Resize it to one of them.`, {
       measured: `${img.width}×${img.height}`
     });
   }

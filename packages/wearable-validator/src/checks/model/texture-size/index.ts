@@ -31,7 +31,7 @@ function dimensionFindings(where: string, dims: { width: number; height: number 
   } else if (!isPowerOfTwo(dims.width)) {
     findings.push(
       finding(meta, "warning",
-        `${where} is ${measured}. Sizes of 256, 512 or 1024 pixels per side load faster and use less memory. Resize it to the nearest of those.`,
+        `${where} is ${measured}. Sizes that are a power of two per side, such as 256, 512 or 1024 pixels, load faster and use less memory. Resize it to one of them.`,
         { where, measured })
     );
   }

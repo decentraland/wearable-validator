@@ -42,7 +42,7 @@ export const skeleton: CheckDefinition = {
         if (lower.endsWith("_end") || lower.endsWith("_neutral")) {
           findings.push(
             finding(meta, "error",
-              `"${model.mainFile}" has an extra bone, "${name}", that the avatar doesn't have. Exporters add these bones ending in _end or _neutral. Export again with "Add Leaf Bones" turned off.`,
+              `"${model.mainFile}" has an extra bone, "${name}", that the avatar doesn't have. Delete the bones ending in _end or _neutral (in Blender, in Edit Mode) and export again. They come from an FBX export with "Add Leaf Bones" turned on.`,
               { where: model.mainFile, data: { bone: name } })
           );
           continue;
