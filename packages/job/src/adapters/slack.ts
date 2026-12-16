@@ -139,17 +139,18 @@ function itemVerdict(result: ItemResult): string {
   if (result.passed === true) return "✅ Passed";
   if (result.passed === false) return "❌ Failed";
   if (result.unsupported) return "🧑‍⚖️ No verdict: the validator cannot judge this kind of item — a curator decides";
-  return result.error ? "💥 Could not be validated" : "⚠️ No verdict: a visual check was not answered";
+  return result.error ? "💥 No verdict: see the error" : "⚠️ No verdict: a visual check was not answered";
 }
 
 function collectionVerdict(body: CollectionResultBody): string {
   if (body.verdict === "passed") return "✅ Passed — every item passed";
   if (body.verdict === "rejected") {
-    return body.items.some((item) => item.unsupported)
+    return body.items.some((item) => item.passed === null)
       ? "❌ Rejected — one or more items failed; a curator still decides the ones that cannot be judged automatically"
       : "❌ Rejected — one or more items failed";
   }
-  return body.reason === "unsupported" ? "🧑‍⚖️ Needs a curator — some items cannot be judged automatically" : "⚠️ Error — some items have no verdict; sending it again may decide them";
+  if (body.retryable === false) return "🧑‍⚖️ Needs a curator — some items cannot be judged automatically";
+  return "⚠️ Error — some items have no verdict; sending it again may decide them";
 }
 
 /** Checks counted as a curator acts on them: the ones that fail the item, then the ones worth a look. */

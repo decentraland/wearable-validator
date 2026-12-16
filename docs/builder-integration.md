@@ -45,7 +45,10 @@ Published on the events topic, one per collection and attempt:
 - Publish it with the SNS message attributes `type` = `builder` and `subType` = `collection-validation-requested`, as the
   other events on the topic carry theirs: the queue's subscription filters on them.
 - 1 to 50 items; each lists 1 to 256 files as `path → hash` (the rule book's `fileSize.maxEntries`). Paths are relative and stay inside the item.
-- An emote is told by `metadata.emoteDataADR74`; anything else is a wearable.
+- An emote is told by `metadata.emoteDataADR74`; anything else is a wearable. An item with both `emoteDataADR74` and
+  `data` is checked as one only, so it never passes.
+- `contentHash` is the ADR-32 hash of `metadata` and `contents` (`calculateMultipleHashesADR32` in `@dcl/hashing`), as the
+  Builder keeps it and an approval puts it on-chain. The job recomputes it: an item whose hash differs never passes.
 - Each file is downloaded from `<builder api>/v1/storage/contents/<hash>`, at most 32 MB per item. The Builder's address is the
   job's own configuration, never taken from the request.
 - `slack` is optional: the collection's review thread in the curators' channel. With it, the run's message, every item
@@ -78,13 +81,19 @@ Published on the events topic, one per collection and attempt:
 }
 ```
 
-- `verdict`: `passed` when every item passed; `rejected` when one or more failed and every other item is decided or
-  one the validator cannot judge (`passed: null`, `unsupported: true`): the creator fixes the failed items first;
+- `verdict`: `passed` when every item passed; `rejected` when one or more failed and every other item is decided, one
+  the validator cannot judge (`passed: null`, `unsupported: true`) or one that cannot pass whatever the checks
+  say (`passed: null`, `error`: its `contentHash` is not the hash of its metadata and files, or it is both an emote and a
+  wearable): the creator fixes the failed items first;
   `error` when an item is undecided (`passed: null`) and the collection is not rejected.
 - With `error`: `reason: "unsupported"` and `retryable: false` when nothing failed and every undecided item is one the
-  validator cannot judge — send it to a person. Otherwise `retryable: true`: send the collection again with a new
-  `validationId`.
-- An item that could not be validated carries `error` with why; the others are still reported.
+  validator cannot judge — send it to a person. `retryable: false` without a `reason` when nothing failed
+  and every undecided item is one of those or one that cannot pass, with at least one of the latter: also for a
+  person, since sending the same content again ends the same way. Otherwise `retryable: true`:
+  send the collection again with a new `validationId`.
+- A file whose bytes do not match its hash in `contents` fails its item (`content-integrity`).
+- An item that could not be validated, or that cannot pass, carries `error` with why (the latter also keeps
+  what the checks found); the others are still reported.
 - Findings carry `bodyShape` (`male` / `female`) when they point at one body shape's file, and `measured` / `limit`
   only when they are numbers.
 - `measured > limit` does not mean the item fails: read `severity`. A `warning` can exceed its `limit`; for example
@@ -111,6 +120,37 @@ function isFromValidator(rawBody: string, timestamp: string, header: string, sec
 ```
 
 Compute it over the raw body, before JSON parsing.
+
+### The attestation
+
+With `VERDICT_SIGNING_SECRET` set, a `passed` result also carries proof of the verdict for a service that does not trust
+the Builder (the one that approves collections on-chain):
+
+```json
+"attestation": { "payload": "{\"version\":1,…}", "signature": "sha256=<hex HMAC-SHA256 of payload>" }
+```
+
+`payload` is the exact string that was signed. Parsed:
+
+```json
+{
+  "version": 1,
+  "validationId": "<as received>",
+  "collectionId": "<as received>",
+  "rulesVersion": "0.4.0",
+  "items": [{ "itemId": "<item uuid>", "contentHash": "<recomputed by the job>" }],
+  "expiresAt": 1790086400000
+}
+```
+
+- The Builder stores and forwards both strings verbatim. It does not hold the secret, so it cannot check or forge them.
+- The service that acts on it checks the signature over `payload` before parsing it, then `expiresAt` (milliseconds since
+  the epoch, 24 hours after signing), and compares each `contentHash` with the item it is about to approve. Only
+  `contentHash` ties the verdict to content, and only the items listed were judged: `itemId` and `collectionId` are the
+  Builder's word.
+- `rejected` and `error` results never carry it.
+- Deploy order: builder-server first. It drops the result fields it does not know without an error, so until it knows
+  `attestation` every proof would be lost. Set the secret once builder-server stores the field.
 
 ## Trying it locally
 

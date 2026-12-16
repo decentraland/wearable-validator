@@ -1,3 +1,4 @@
+import { createHash, createHmac } from "node:crypto";
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
 import { createConfigComponent } from "@well-known-components/env-config-provider";
@@ -6,10 +7,12 @@ import { createBuilderComponent, SIGNATURE_HEADER, signature, TIMESTAMP_HEADER }
 import { asComment, createSlackComponent, itemMessage, sizeText } from "../src/adapters/slack.js";
 import type { IWorkQueueComponent, QueueMessage } from "../src/adapters/work-queue.js";
 import { noModelReviewer } from "../src/adapters/reviewer.js";
+import { itemContentHash, verdictSigningSecret as readSigningSecret, type Attestation } from "../src/logic/attestation.js";
 import { collectionResult, createReviewJob, mergeVisual, sizeOf, visualRetryDelays, type CollectionResultBody, type ItemResult } from "../src/logic/review-job.js";
 import { InvalidReviewRequest, parseReviewRequest, REVIEW_EVENT, summarizeRequest, type ReviewItem, type ValidationRequest } from "../src/logic/review-request.js";
 import { fakeRenderer, fakeReviewer, flakyReviewer, silentLogs, type RenderCalls } from "./fakes.js";
 import type { CaptureRecord, CaptureRequest, Finding, Result, Reviewer } from "@dcl-regenesislabs/wearable-validator";
+import { builderItems } from "./fixtures/builder-items.js";
 import { dinoSkin, dinoSkinResult } from "./fixtures/curated-items.js";
 import { syntheticEntity, type SyntheticEntity } from "../../wearable-validator/test/helpers/entity.js";
 import { pngBytes, syntheticGlb, syntheticZip } from "../../wearable-validator/test/helpers/synthetic.js";
@@ -19,17 +22,23 @@ const FACIAL_TOO_BIG = manifest.textures.facialMaxSize + 1;
 
 const API = "https://builder.example";
 const SECRET = "shh";
+const SIGNING_SECRET = "example-signing-secret";
 const VALIDATION = "44444444-5555-4666-8777-888888888888";
 const COLLECTION = "99999999-8888-4777-8666-555555555555";
 const ITEMS = ["11111111-2222-4333-8444-555555555555", "22222222-3333-4444-8555-666666666666"];
 
-const item = (entity: SyntheticEntity, itemId: string, overrides: Record<string, unknown> = {}) => ({
-  itemId,
-  contentHash: `bafkrei${itemId.slice(0, 8)}`,
-  metadata: entity.metadata,
-  contents: Object.fromEntries(entity.content.map(({ file, hash }) => [file, hash])),
-  ...overrides
-});
+/** The item's content hash (ADR-32): the CIDv1 of its file hashes, sorted, and its metadata; one chunk, as any test item is. */
+function adr32(metadata: unknown, contents: Record<string, string>): string {
+  const content = Object.entries(contents).map(([key, hash]) => ({ key, hash })).sort((a, b) => (a.hash + a.key < b.hash + b.key ? -1 : 1));
+  const cid = `01551220${createHash("sha256").update(JSON.stringify({ content, metadata })).digest("hex")}`;
+  // 36 bytes in base32: 58 digits, the last two bits padding
+  const digits = (BigInt(`0x${cid}`) << 2n).toString(32).padStart(58, "0");
+  return "b" + [...digits].map((digit) => "abcdefghijklmnopqrstuvwxyz234567"[parseInt(digit, 32)]).join("");
+}
+const item = (entity: SyntheticEntity, itemId: string, overrides: { contentHash?: string; metadata?: Record<string, unknown>; contents?: Record<string, string> } = {}) => {
+  const { metadata = entity.metadata, contents = Object.fromEntries(entity.content.map(({ file, hash }) => [file, hash])) } = overrides;
+  return { itemId, contentHash: adr32(metadata, contents), metadata, contents, ...overrides };
+};
 const request = (items: unknown[], overrides: Record<string, unknown> = {}) => ({ ...REVIEW_EVENT, key: COLLECTION, timestamp: 1790000000000, metadata: { validationId: VALIDATION, collectionId: COLLECTION, items, ...overrides } });
 /** The SNS envelope a topic subscription wraps every message in. */
 const envelope = (value: unknown): string => JSON.stringify({ Type: "Notification", Message: JSON.stringify(value) });
@@ -67,7 +76,7 @@ function fakeQueue(bodies: string[]): IWorkQueueComponent & { deleted: string[] 
 }
 
 /** The job wired to fakes; Slack stays off unless a fake Slack is given. Waits before a retry return at once, recorded in `sleeps`, after `onSleep`. */
-async function job(builder: ReturnType<typeof fakeBuilder>, bodies: string[] = [], slackFetch?: typeof globalThis.fetch, secret = SECRET, reviewer: Reviewer = fakeReviewer(), onSleep?: (ms: number, signal: AbortSignal) => void) {
+async function job(builder: ReturnType<typeof fakeBuilder>, bodies: string[] = [], slackFetch?: typeof globalThis.fetch, secret = SECRET, reviewer: Reviewer = fakeReviewer(), onSleep?: (ms: number, signal: AbortSignal) => void, verdictSigningSecret?: string) {
   const logs = silentLogs();
   const calls: RenderCalls = { started: 0 };
   const sleeps: number[] = [];
@@ -75,7 +84,7 @@ async function job(builder: ReturnType<typeof fakeBuilder>, bodies: string[] = [
   const config = createConfigComponent({ BUILDER_API_URL: `${API}/`, ...(secret ? { BUILDER_CALLBACK_SECRET: secret } : {}), ...(slackFetch ? { SLACK_BOT_TOKEN: "xoxb-test", SLACK_CHANNEL: "curation-notifications" } : {}) });
   const slack = await createSlackComponent({ config, logs, fetch: slackFetch });
   const sleep = async (ms: number, signal: AbortSignal) => void (sleeps.push(ms), onSleep?.(ms, signal));
-  const reviewJob = createReviewJob({ logs, queue, builder: await createBuilderComponent({ config, logs, fetch: builder.fetch, sleep: async () => {} }), renderer: fakeRenderer(calls), reviewer, slack, sleep });
+  const reviewJob = createReviewJob({ logs, queue, builder: await createBuilderComponent({ config, logs, fetch: builder.fetch, sleep: async () => {} }), renderer: fakeRenderer(calls), reviewer, slack, sleep, verdictSigningSecret });
   return { reviewJob, queue, calls, sleeps };
 }
 
@@ -168,7 +177,36 @@ describe("collectionResult", () => {
     assert.deepEqual(body.items, items);
   });
 
+  it("never asks for a content hash mismatch again: a failed item rejects, otherwise a person decides", () => {
+    const mismatch = result(null);
+    const mismatched = new Set([mismatch]);
+    assert.deepEqual(pick(collectionResult(req, [result(true), mismatch], mismatched)), { verdict: "error", reason: undefined, retryable: false });
+    assert.deepEqual(pick(collectionResult(req, [result(null, true), mismatch], mismatched)), { verdict: "error", reason: undefined, retryable: false });
+    assert.deepEqual(pick(collectionResult(req, [result(false), mismatch], mismatched)), { verdict: "rejected", reason: undefined, retryable: undefined });
+    assert.deepEqual(pick(collectionResult(req, [result(null), mismatch], mismatched)), { verdict: "error", reason: undefined, retryable: true }, "the other item may still be decided");
+  });
+
   const pick = ({ verdict, reason, retryable }: CollectionResultBody) => ({ verdict, reason, retryable });
+});
+
+describe("itemContentHash", () => {
+  for (const [name, { contentHash, metadata, contents }] of Object.entries(builderItems)) {
+    it(`hashes a ${name} as the Builder does`, async () => {
+      assert.equal(await itemContentHash({ metadata, contents }), contentHash);
+      assert.equal(await itemContentHash({ metadata, contents: Object.fromEntries(Object.entries(contents).reverse()) }), contentHash, "whatever order the files come in");
+      assert.notEqual(await itemContentHash({ metadata: { ...metadata, name: "Other" }, contents }), contentHash);
+    });
+  }
+});
+
+describe("verdictSigningSecret", () => {
+  it("refuses the callback's secret, which the Builder knows", async () => {
+    const read = (env: Record<string, string>) => readSigningSecret(createConfigComponent(env));
+    await assert.rejects(read({ VERDICT_SIGNING_SECRET: SECRET, BUILDER_CALLBACK_SECRET: SECRET }), /set a different one/);
+    assert.equal(await read({ VERDICT_SIGNING_SECRET: SIGNING_SECRET, BUILDER_CALLBACK_SECRET: SECRET }), SIGNING_SECRET);
+    assert.equal(await read({ BUILDER_CALLBACK_SECRET: SECRET }), undefined);
+    assert.ok(!(await read({ VERDICT_SIGNING_SECRET: "", BUILDER_CALLBACK_SECRET: "" })));
+  });
 });
 
 describe("mergeVisual", () => {
@@ -233,7 +271,7 @@ describe("the review job", () => {
     assert.equal(post.headers[SIGNATURE_HEADER], signature(SECRET, post.headers[TIMESTAMP_HEADER], post.body), "the Builder can check it came from us");
     const body = builder.body();
     assert.deepEqual([body.validationId, body.verdict, body.rulesVersion], [VALIDATION, "rejected", manifest.version]);
-    assert.deepEqual(body.items.map(({ itemId, contentHash, passed }) => [itemId, contentHash, passed]), [[ITEMS[0], "bafkrei11111111", true], [ITEMS[1], "bafkrei22222222", false]]);
+    assert.deepEqual(body.items.map(({ itemId, contentHash, passed }) => [itemId, contentHash, passed]), [[ITEMS[0], item(clean, ITEMS[0]).contentHash, true], [ITEMS[1], item(heavy, ITEMS[1]).contentHash, false]]);
     const triangles = body.items[1].findings.find((finding) => finding.check === "triangle-count")!;
     assert.deepEqual([triangles.rule, triangles.severity, typeof triangles.measured, typeof triangles.limit, typeof triangles.fix], ["M-01", "error", "number", "number", "string"]);
   });
@@ -435,6 +473,105 @@ describe("the review job", () => {
     assert.equal(builder.downloads.length > 0, true);
   });
 
+  describe("vouching for the content", () => {
+    const run = async (entities: SyntheticEntity[], items: unknown[], signingSecret: string | undefined = SIGNING_SECRET, slackFetch?: typeof globalThis.fetch, reviewer?: Reviewer) => {
+      const builder = fakeBuilder(entities);
+      const { reviewJob } = await job(builder, [], slackFetch, SECRET, reviewer, undefined, signingSecret);
+      assert.equal(await reviewJob.process(message(envelope(request(items)))), "delete");
+      return { body: builder.body(), raw: builder.posts[0].body };
+    };
+    const WRONG = "bafkreiwrong";
+
+    it("signs a passed verdict, naming the content it judged and when the signature expires", async () => {
+      const items = [item(clean, ITEMS[0]), item(clean, ITEMS[1])];
+      const from = Date.now();
+      const { body, raw } = await run([clean], items);
+      assert.equal(body.verdict, "passed");
+      const { payload, signature: signed } = body.attestation as Attestation;
+      assert.equal(signed, `sha256=${createHmac("sha256", SIGNING_SECRET).update(payload).digest("hex")}`);
+      const { expiresAt, ...rest } = JSON.parse(payload) as Record<string, unknown> & { expiresAt: number };
+      assert.deepEqual(rest, { version: 1, validationId: VALIDATION, collectionId: COLLECTION, rulesVersion: manifest.version, items: items.map(({ itemId, contentHash }) => ({ itemId, contentHash })) });
+      const day = 24 * 60 * 60_000;
+      assert.ok(expiresAt >= from + day && expiresAt <= Date.now() + day);
+      assert.ok(!raw.includes(SIGNING_SECRET));
+    });
+
+    it("leaves a passed verdict unsigned without a signing secret, and every rejected or undecided one", async () => {
+      const unsigned = async (verdict: string, ...args: Parameters<typeof run>) => {
+        const { body } = await run(...args);
+        assert.deepEqual([body.verdict, "attestation" in body], [verdict, false]);
+      };
+      await unsigned("passed", [clean], [item(clean, ITEMS[0])], "");
+      await unsigned("rejected", [clean, heavy], [item(clean, ITEMS[0]), item(heavy, ITEMS[1])]);
+      await unsigned("error", [clean, eyebrows], [item(clean, ITEMS[0]), item(eyebrows, ITEMS[1])]);
+    });
+
+    it("gives no pass to an item whose content hash is not its content's, signed or not, and sends it to a curator with what it found", async () => {
+      for (const secret of [SIGNING_SECRET, ""]) {
+        const slack = fakeSlack();
+        const { body } = await run([clean], [item(clean, ITEMS[0], { contentHash: WRONG }), item(clean, ITEMS[1])], secret, slack.fetch);
+        assert.deepEqual(body.items.map(({ passed }) => passed), [null, true]);
+        assert.match(body.items[0].error!, /content hash is bafkreiwrong, but its metadata and files hash to bafkrei/);
+        assert.ok(body.items[0].visualSummary, "still reviewed, for the curator");
+        assert.deepEqual([body.verdict, body.reason, body.retryable, body.attestation], ["error", undefined, false, undefined]);
+        const verdict = slack.calls.filter((call) => call.method === "chat.update").map((call) => JSON.stringify(call.body)).join();
+        assert.match(verdict, /Needs a curator/);
+        assert.doesNotMatch(verdict, /sending it again/);
+      }
+    });
+
+    it("gives no pass when the metadata is not what the hash was computed over", async () => {
+      const { contentHash } = item(clean, ITEMS[0]);
+      const { body } = await run([clean], [item(clean, ITEMS[0], { contentHash, metadata: { ...clean.metadata, description: "changed" } })]);
+      assert.deepEqual([body.items[0].passed, body.verdict, body.retryable], [null, "error", false]);
+    });
+
+    it("gives no pass to an item that is both an emote and a wearable, which would be judged as one only", async () => {
+      for (const extra of [{ emoteDataADR74: { category: "dance", representations: [], tags: [], loop: false } }, { emoteDataADR74: "not an emote" }]) {
+        const { body } = await run([clean], [item(clean, ITEMS[0], { metadata: { ...clean.metadata, ...extra } })]);
+        assert.notEqual(body.items[0].passed, true);
+        assert.match(body.items[0].error!, /both an emote \(emoteDataADR74\) and a wearable \(data\)/);
+        assert.notEqual(body.verdict, "passed");
+        assert.notEqual(body.retryable, true);
+        assert.equal(body.attestation, undefined);
+      }
+    });
+
+    it("sends an emote that passes every check to a curator when it also carries wearable data", async () => {
+      const emote = await syntheticEntity(await syntheticZip({ kind: "emote" }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:2`);
+      const pure = await run([emote], [item(emote, ITEMS[0])]);
+      assert.deepEqual([pure.body.verdict, "attestation" in pure.body], ["passed", true]);
+      const { body } = await run([emote], [item(emote, ITEMS[0], { metadata: { ...emote.metadata, data: clean.metadata.data } })]);
+      assert.deepEqual([body.items[0].passed, body.verdict, body.reason, body.retryable, body.attestation], [null, "error", undefined, false, undefined]);
+    });
+
+    it("still rejects on a failed item, the mismatched one included", async () => {
+      const other = await run([clean, heavy], [item(clean, ITEMS[0], { contentHash: WRONG }), item(heavy, ITEMS[1])]);
+      assert.deepEqual([other.body.items.map(({ passed }) => passed), other.body.verdict], [[null, false], "rejected"]);
+      const own = await run([heavy], [item(heavy, ITEMS[0], { contentHash: WRONG })]);
+      assert.deepEqual([own.body.items[0].passed, own.body.verdict], [false, "rejected"]);
+    });
+
+    it("does not retry a mismatched item for a file it could not fetch, an unanswered check or a kind it cannot judge", async () => {
+      const unfetched = await run([clean], [item(clean, ITEMS[0], { contentHash: WRONG, contents: { "model.glb": "bafkreinothere" } })]);
+      const unanswered = await run([clean], [item(clean, ITEMS[0], { contentHash: WRONG })], undefined, undefined, flakyReviewer({ "visual-quality": 99 }));
+      const unsupported = await run([eyebrows], [item(eyebrows, ITEMS[0], { contentHash: WRONG })]);
+      assert.match(unfetched.body.items[0].error!, /Builder storage answered 404/, "the other reason is kept");
+      for (const { body } of [unfetched, unanswered, unsupported]) {
+        assert.match(body.items[0].error!, /content hash is bafkreiwrong/);
+        assert.deepEqual([body.items[0].passed, body.items[0].unsupported, body.verdict, body.reason, body.retryable], [null, undefined, "error", undefined, false]);
+      }
+    });
+
+    it("fails an item whose stored bytes are not the ones its file hash names, and signs nothing", async () => {
+      const other = await syntheticGlb({ triangles: 900 });
+      const tampered = { ...clean, files: new Map(clean.files).set("model.glb", other) };
+      const { body } = await run([tampered], [item(clean, ITEMS[0])]);
+      assert.deepEqual(body.items[0].findings.filter(({ severity }) => severity === "error").map(({ check, where }) => [check, where]), [["content-integrity", "model.glb"]]);
+      assert.deepEqual([body.items[0].passed, body.verdict, body.attestation], [false, "rejected", undefined]);
+    });
+  });
+
   it("without a callback secret validates and deletes the message without calling the Builder back", async () => {
     const builder = fakeBuilder([clean], [500]);
     const { reviewJob, queue } = await job(builder, [envelope(request([item(clean, ITEMS[0])]))], undefined, "");
@@ -512,7 +649,7 @@ describe("Slack", () => {
     const replies = slack.calls.filter((call) => (call.method === "chat.postMessage" && call.body.thread_ts) || call.method === "files.completeUploadExternal");
     assert.equal(replies.length, 2, "one reply per item");
     const text = (call: SlackCall): string => (call.method === "chat.postMessage" ? blocksText(call.body) : String(call.body.initial_comment));
-    assert.match(text(replies[0]), /Could not be validated/);
+    assert.match(text(replies[0]), /No verdict: see the error/);
     assert.doesNotMatch(text(replies[0]), /📦/, "no size without the files");
     assert.match(text(replies[1]), /📦 \d+\.\d\d \/ 3\.00 MB/);
   });
