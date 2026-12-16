@@ -30,7 +30,10 @@ describe("gltf-valid (S-02)", () => {
     assert.ok(findings.length >= 2);
     for (const f of findings) assert.equal(f.severity, "error");
     assert.ok(findings.some((f) => /can't be read/.test(f.message)));
-    assert.ok(findings.some((f) => /can't be opened/.test(f.message)));
+    const unopened = findings.find((f) => /^"model\.glb" can't be opened/.test(f.message));
+    assert.ok(unopened);
+    assert.doesNotMatch(unopened.message, /failed to parse/);
+    assert.match(String(unopened.data?.detail), /failed to parse/);
   });
 
   it("passes a well-formed GLB and is not applicable to facial features", async () => {

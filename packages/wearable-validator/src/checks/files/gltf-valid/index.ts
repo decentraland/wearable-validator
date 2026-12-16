@@ -74,7 +74,7 @@ export const gltfValid: CheckDefinition = {
       if (bytes && isGlb(bytes)) findings.push(...glbContainerFindings(path, bytes));
     }
     if (ctx.parseError) {
-      findings.push(finding(meta, "error", `The model can't be opened, so nothing else in it could be checked (${ctx.parseError}). Export it again as glTF Binary (.glb).`));
+      findings.push(finding(meta, "error", `${ctx.parseErrorFile ? `"${ctx.parseErrorFile}"` : "The model"} can't be opened, so the rest of it couldn't be checked. Export it again as glTF Binary (.glb).`, { data: { detail: ctx.parseError } }));
     }
     return findings;
   }

@@ -26,6 +26,7 @@ describe("smart-wearable (S-11)", () => {
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
     assert.match(findings[0].message, /bin\/game\.js/);
+    assert.match(findings[0].message, /npm run pack.*smart-wearable\.zip/);
   });
 
   it("warns on permissions outside the allowed set", async () => {

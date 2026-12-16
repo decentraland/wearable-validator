@@ -29,20 +29,20 @@ export const smartWearable: CheckDefinition = {
     if (!isSmartWearable(ctx)) return findings;
 
     const scenes = sceneFiles(ctx);
-    if (scenes.length === 0) findings.push(finding(meta, "error", "This looks like a smart wearable, but it has no scene.json, the file that describes its scene. Build the project again with the SDK and upload the zip it creates."));
+    if (scenes.length === 0) findings.push(finding(meta, "error", "This looks like a smart wearable, but it has no scene.json, the file that describes its scene. Run \"npm run pack\" in the project folder and upload the smart-wearable.zip it creates."));
     const scenePermissions: string[] = [];
     for (const scenePath of scenes) {
       const scene = readScene(ctx, scenePath);
       if (!scene) {
-        findings.push(finding(meta, "error", `"${scenePath}" can't be read as a scene description. Build the project again with the SDK and upload the zip it creates.`, { where: scenePath }));
+        findings.push(finding(meta, "error", `"${scenePath}" can't be read as a scene description. Fix it in the project, run "npm run pack" in its folder and upload the smart-wearable.zip it creates.`, { where: scenePath }));
         continue;
       }
       const { main, requiredPermissions } = scene;
       const mainPath = typeof main === "string" && main !== "" ? resolveMain(scenePath, main) : undefined;
       if (typeof main !== "string" || main === "") {
-        findings.push(finding(meta, "error", `"${scenePath}" doesn't say which script to run: its "main" field is empty. Set "main" to the compiled script of the project (for example bin/index.js) and build it again.`, { where: scenePath }));
+        findings.push(finding(meta, "error", `"${scenePath}" doesn't say which script to run: its "main" field is missing or empty. Set "main" to the compiled script of the project (for example bin/index.js), run "npm run pack" in the project folder and upload the smart-wearable.zip it creates.`, { where: scenePath }));
       } else if (!mainPath || !ctx.files.has(mainPath)) {
-        findings.push(finding(meta, "error", `"${scenePath}" runs the script "${main}", but that file isn't in the item. Build the project again with the SDK so the compiled script is included, and upload the new zip.`, { where: mainPath ?? main }));
+        findings.push(finding(meta, "error", `"${scenePath}" runs the script "${main}", but that file isn't in the item. Run "npm run pack" in the project folder, which compiles the script, and upload the smart-wearable.zip it creates.`, { where: mainPath ?? main }));
       }
       if (Array.isArray(requiredPermissions)) scenePermissions.push(...requiredPermissions.filter((p): p is string => typeof p === "string"));
     }

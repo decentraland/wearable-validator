@@ -266,12 +266,14 @@ async function buildContext(args: BuildArgs): Promise<LoadedInput> {
   // Parse every model (per representation, deduped by mainFile).
   const models: ParsedModel[] = [];
   let parseError: string | undefined;
+  let parseErrorFile: string | undefined;
   const modelPaths = resolveModelPaths(files, item);
   for (const { mainFile, bodyShapes } of modelPaths) {
     const bytes = files.get(mainFile);
     if (!bytes) continue; // representations (S-04) reports the missing file
     if (!isGlb(bytes) && !isGltfJson(bytes)) {
       parseError = `"${mainFile}" is neither a GLB nor glTF JSON — export it as .glb`;
+      parseErrorFile = mainFile;
       continue;
     }
     try {
@@ -279,6 +281,7 @@ async function buildContext(args: BuildArgs): Promise<LoadedInput> {
       models.push({ mainFile, bodyShapes, bytes, doc, json });
     } catch (err) {
       parseError = `"${mainFile}" failed to parse: ${err instanceof Error ? err.message : String(err)}`;
+      parseErrorFile = mainFile;
     }
   }
 
@@ -301,6 +304,7 @@ async function buildContext(args: BuildArgs): Promise<LoadedInput> {
     totalBytes: args.totalBytes,
     models,
     parseError,
+    parseErrorFile,
     manifest,
     emptyFiles: args.emptyFiles,
     embeddedManifest: embedded?.item

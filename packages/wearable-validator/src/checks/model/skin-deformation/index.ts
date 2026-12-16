@@ -426,7 +426,7 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
   if (bind.vertices > 0) {
     findings.push(
       finding(meta, "error",
-        `"${file}": the model's bones aren't where the avatar's bones are, so the avatar pulls the item out of shape in-world. Rig it on the official armature (Avatar_File.blend) without moving, scaling or rotating its bones, and export again. (${bind.vertices} of ${measurement.vertices} vertices, up to ${round(bind.maxOffset)} m, worst around "${bind.bone}" on "${bind.node}"; allowed ${tolerance} m.)`,
+        `"${file}": the model's bones aren't where the avatar's bones are, so the avatar pulls the item out of shape in-world. Rig it on the official armature (Avatar_File.blend) without moving, scaling or rotating its bones and without applying its transforms (Ctrl+A), and export again. (${bind.vertices} of ${measurement.vertices} vertices, up to ${round(bind.maxOffset)} m, worst around "${bind.bone}" on "${bind.node}"; allowed ${tolerance} m.)`,
         { where: file, measured: round(bind.maxOffset), limit: tolerance, data: { signal: "bind-pose", vertices: bind.vertices, bone: bind.bone, mesh: bind.node } })
     );
   }
@@ -436,7 +436,7 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
     const limit = severity === "error" ? config.symmetry.errorShare : config.symmetry.warnShare;
     findings.push(
       finding(meta, severity,
-        `"${file}": the left and right sides are weighted differently, so one side will collapse or stretch when the avatar moves. Copy the good side over (in Blender, Weight Paint: Weights → Mirror) and export again. (${symmetry.differing} of ${symmetry.pairs} mirrored vertices differ, ${percentBeside(symmetry.share, config.symmetry.errorShare)}; limit ${percent(limit)}. Left follows "${symmetry.bone}", right follows "${symmetry.mirrorBone}".)`,
+        `"${file}": the left and right sides are weighted differently, so one side will collapse or stretch when the avatar moves. Give both sides the same weights and export again. The quickest way in Blender is to attach the mesh again, which replaces the weights painted by hand: Alt+P → Clear and Keep Transformation, then Shift-click the armature and Ctrl+P → With Automatic Weights. Weights → Mirror doesn't work here, because it doesn't recognize the avatar's left and right bone names. (${symmetry.differing} of ${symmetry.pairs} mirrored vertices differ, ${percentBeside(symmetry.share, config.symmetry.errorShare)}; limit ${percent(limit)}. Left follows "${symmetry.bone}", right follows "${symmetry.mirrorBone}".)`,
         { where: file, measured: roundBeside(symmetry.share, config.symmetry.errorShare), limit, data: { signal: "symmetry", vertices: symmetry.differing, bone: symmetry.bone, mirrorBone: symmetry.mirrorBone } })
     );
   }
@@ -491,7 +491,7 @@ export const skinDeformation: CheckDefinition = {
   title: "Skin deformation",
   describe: "A skinned mesh keeps its shape on the avatar: joints in the avatar's order, bound to the avatar's bind pose, weighted the same on both sides, and without parts that stretch or stay behind in standard poses.",
   explanation: "The avatar moves your mesh with its own bones. If the file lists its joints in another order than the avatar's skeleton, was bound to a different skeleton pose, lost its weights on one side, or has a part weighted to the wrong bone, it collapses, stretches or spikes as soon as the avatar moves, even when it looks right in Blender.",
-  fix: `Rig on the official armature from the Blender toolkit (Avatar_File.blend, ${BLENDER_TOOLKIT}) without moving, scaling or re-orienting its bones, and apply the armature's transforms before export. In Weight Paint, check both sides are painted (Weights → Mirror), that small hanging parts follow the bone of the piece they hang from, and that head items are weighted to ${manifest.skinDeformation.headFollow.bone}. Then pose the armature (arms down, arms up, head turned) and look for spikes.`,
+  fix: `Rig on the official armature from the Blender toolkit (Avatar_File.blend, ${BLENDER_TOOLKIT}) without moving, scaling or re-orienting its bones, and don't apply the armature's transforms (Ctrl+A): the avatar's bones keep its 0.01 scale. In Weight Paint, check that both sides are painted the same, that small hanging parts follow the bone of the piece they hang from, and that head items are weighted to ${manifest.skinDeformation.headFollow.bone}. Then pose the armature (arms down, arms up, head turned) and look for spikes.`,
   details: DETAILS,
   appliesTo: (ctx) => {
     const base = wearableGeometryOnly(ctx);

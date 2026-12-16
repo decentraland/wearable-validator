@@ -26,6 +26,7 @@ describe("hides-replaces (M-12)", () => {
     const findings = found(result, "hides-replaces");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "warning");
+    assert.match(findings[0].message, /under Overrides, unselect "hat" and save/);
     assert.doesNotMatch(findings[0].message, /harmless/);
   });
 

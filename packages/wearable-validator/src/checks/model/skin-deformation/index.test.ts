@@ -44,6 +44,7 @@ describe("skin-deformation (M-17)", () => {
       assert.equal(findings[0].where, "model.glb");
       assert.match(findings[0].message, /bones aren't where the avatar's bones are/);
       assert.match(findings[0].message, /official armature/);
+      assert.match(findings[0].message, /without applying its transforms/);
       assert.match(result.checks[0].measured ?? "", /^out of shape by .* m on the avatar$/);
     });
 
@@ -427,7 +428,8 @@ describe("skin-deformation (M-17)", () => {
       assert.equal(symmetry.limit, config.symmetry.errorShare);
       assert.ok((symmetry.measured as number) >= config.symmetry.errorShare);
       assert.match(symmetry.message, /left and right sides are weighted differently/);
-      assert.match(symmetry.message, /Weights → Mirror/);
+      assert.match(symmetry.message, /With Automatic Weights/);
+      assert.match(symmetry.message, /Mirror doesn't work here/);
       assert.equal(status(result, "skin-deformation"), "failed");
     });
 
