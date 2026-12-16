@@ -67,6 +67,8 @@ export interface Manifest {
   };
   /** How far, in 0-255 colour levels, image.png may be from the thumbnail drawn over its rarity's background: in any cell of the grid, and on average. */
   rarityImage: { gridCells: number; maxCellDifference: number; maxMeanDifference: number };
+  /** What is looked at before a passed verdict is signed, on top of the recipe; no check reads it. elevationDegrees is the most the render server tilts an item. */
+  signing: { momentSpacingSeconds: number; maxMoments: number; minVisibleScale: number; wearableAzimuthDegrees: number; elevationDegrees: number; maxReviewCalls: number };
   boundingBox: { width: number; height: number; depth: number };
   text: { nameMax: number; descriptionMax: number; forbiddenChars: string[]; tagsMax: number };
   skeleton: {

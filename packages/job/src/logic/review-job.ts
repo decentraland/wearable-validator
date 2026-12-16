@@ -6,7 +6,7 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import type { ILoggerComponent } from "@well-known-components/interfaces";
-import { fileSizeLimit, fixes, manifest, registry, uniqueBytesTotal, unjudgedParts, validate, type CaptureRecord, type Finding, type Input, type Result, type Reviewer } from "@dcl-regenesislabs/wearable-validator";
+import { fileSizeLimit, fixes, manifest, registry, signingViews, uniqueBytesTotal, unjudgedParts, validate, type CaptureRecord, type Finding, type Input, type Result, type Reviewer } from "@dcl-regenesislabs/wearable-validator";
 import { CallbackRefused, type IBuilderComponent } from "../adapters/builder.js";
 import type { IRendererComponent } from "../adapters/renderer.js";
 import type { ISlackComponent, ItemSize } from "../adapters/slack.js";
@@ -146,6 +146,17 @@ export function sizeOf(item: ReviewItem, files: Map<string, Uint8Array>): ItemSi
   const category = typeof data?.category === "string" ? data.category : undefined;
   return { bytes: uniqueBytesTotal(files.values()), limit: fileSizeLimit(item.itemType, category) };
 }
+
+/** A passed item, with what its signature is decided on. */
+interface JudgedItem {
+  item: ReviewItem;
+  result: ItemResult;
+  files: Map<string, Uint8Array>;
+  captures: CaptureRecord[];
+}
+
+/** The entity mode: metadata, the files, and the hash each file was published under, so content integrity is checked too. */
+const entityInput = (item: ReviewItem, files: Map<string, Uint8Array>) => ({ files, metadata: item.metadata, content: Object.entries(item.contents).map(([file, hash]) => ({ file, hash })) }) satisfies Input;
 
 /** The item's thumbnail, as its metadata names it. */
 function thumbnailOf(item: ReviewItem, files: Map<string, Uint8Array>): Uint8Array | undefined {
@@ -288,8 +299,7 @@ export function createReviewJob(components: ReviewJobComponents) {
     try {
       files = await builder.fetchFiles(item);
       size = sizeOf(item, files);
-      // the entity mode: metadata, the files, and the hash each file was published under, so content integrity is checked too
-      const input: Input = { files, metadata: item.metadata, content: Object.entries(item.contents).map(([file, hash]) => ({ file, hash })) };
+      const input = entityInput(item, files);
       const gate = await runCodeChecks(input, { signal: new AbortController().signal, onProgress: () => {}, timeoutMs: CODE_CHECKS_TIMEOUT_MS });
       // curators look at the views whatever the code checks said, as a standalone run on the site does
       const visual = await renderAndReview(item, input);
@@ -304,25 +314,38 @@ export function createReviewJob(components: ReviewJobComponents) {
   }
 
   /**
-   * Why a passed item must not be signed, or undefined: a signature approves it with no human, so everything its hash
+   * Why a passed collection must not be signed, or undefined: a signature approves it with no human, so everything it
    * covers must have been judged. Unlike a finding or a withheld pass, the reason is only logged: a curator approves it.
    */
-  async function whyUnsigned(item: ReviewItem, result: ItemResult, files: Map<string, Uint8Array>, captures: CaptureRecord[], askModel: boolean): Promise<string | undefined> {
-    try {
-      const unjudged = unjudgedParts({ files, metadata: item.metadata, content: Object.entries(item.contents).map(([file, hash]) => ({ file, hash })) }, result.findings);
-      if (unjudged.length > 0) return unjudged.join("; ");
-      if (!askModel) return undefined;
-      let outcome = await reviewListing(reviewer, item.metadata, thumbnailOf(item, files)!, captures);
-      for (const delayMs of retryDelaysMs) {
-        if (!outcome.retryable || noRetry(["listing"], delayMs)) break;
-        await sleep(delayMs, stopped.signal);
-        if (stopping) break;
-        outcome = await reviewListing(reviewer, item.metadata, thumbnailOf(item, files)!, captures);
-      }
-      return outcome.reason;
-    } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+  async function whyUnsigned({ collectionName }: ValidationRequest, judged: JudgedItem[]): Promise<{ item?: string; reason: string } | undefined> {
+    if (!collectionName) return { reason: "the request names no collection, and the marketplace shows its name" };
+    // what needs no rendering and no model first, over every item
+    for (const { item, result, files } of judged) {
+      const unjudged = unjudgedParts(entityInput(item, files), result.findings);
+      if (unjudged.length > 0) return { item: item.itemId, reason: unjudged.join("; ") };
     }
+    for (const item of judged) {
+      const reason = await whyNotCleared(collectionName, item);
+      if (reason) return { item: item.item.itemId, reason };
+    }
+    return undefined;
+  }
+
+  async function whyNotCleared(collectionName: string, { item, files, captures }: JudgedItem): Promise<string | undefined> {
+    const late = noRetry(["listing"], 0);
+    if (late) return late;
+    const drawer = await renderer.forItem(item.itemId);
+    const views = await signingViews(entityInput(item, files), drawer, captures).finally(() => drawer.stop().catch(() => {}));
+    if (typeof views === "string") return views;
+    const listing = { collectionName, metadata: item.metadata, thumbnail: thumbnailOf(item, files)!, ...views };
+    let outcome = await reviewListing(reviewer, listing);
+    for (const delayMs of retryDelaysMs) {
+      if (!outcome.retryable || noRetry(["listing"], delayMs)) break;
+      await sleep(delayMs, stopped.signal);
+      if (stopping) break;
+      outcome = await reviewListing(reviewer, listing);
+    }
+    return outcome.reason;
   }
 
   /** Posts a final error, so the collection doesn't wait in review for a result. A body the Builder refuses is dropped: every redelivery would post the same one. */
@@ -373,8 +396,7 @@ export function createReviewJob(components: ReviewJobComponents) {
       const run = await slack.collectionStarted(request);
       const items: ItemResult[] = [];
       const withheld = new Set<ItemResult>();
-      // one item that cannot be signed leaves the whole collection to a curator
-      let signable = true;
+      const judgedItems: JudgedItem[] = [];
       for (const item of request.items) {
         const { result: judged, thumbnail, captures, size, files } = await validateItem(item);
         const reason = await whyWithheld(item);
@@ -385,19 +407,14 @@ export function createReviewJob(components: ReviewJobComponents) {
         }
         items.push(result);
         if (run) await slack.itemValidated(run.thread, { item, result, thumbnail, captures, size });
-        if (!verdictSigningSecret) continue;
-        if (result.passed !== true || !files) {
-          signable = false;
-          continue;
-        }
-        const unsigned = await whyUnsigned(item, result, files, captures, signable);
-        if (unsigned) {
-          signable = false;
-          log.warn("a pass of this collection will not be signed", { collection: request.collectionId, item: item.itemId, reason: unsigned });
-        }
+        if (verdictSigningSecret && result.passed === true && files) judgedItems.push({ item, result, files, captures });
       }
       const body = collectionResult(request, items, withheld);
-      if (verdictSigningSecret && signable && body.verdict === "passed") body.attestation = attest(verdictSigningSecret, body);
+      if (verdictSigningSecret && body.verdict === "passed") {
+        const unsigned = await whyUnsigned(request, judgedItems).catch((error: unknown) => ({ reason: error instanceof Error ? error.message : String(error) }));
+        if (unsigned) log.warn("a pass of this collection will not be signed", { collection: request.collectionId, ...unsigned });
+        else body.attestation = attest(verdictSigningSecret, body, request.collectionName!);
+      }
       if (run) await slack.collectionFinished(run.message, request, body, Date.now() - started);
       const outcome = await postResult(request, body);
       log.info("collection validated", { validation: request.validationId, collection: request.collectionId, items: items.length, verdict: body.verdict, ms: Date.now() - started });

@@ -134,11 +134,11 @@ export async function probeRenderServer(options: { command: string; workDirector
 const timeOf = (input: RenderInput, request: CaptureRequest): number =>
   request.timeFraction ?? (input.itemType === "emote" ? 0 : manifest.rendering.wearablePoseFraction);
 
-/** One job per body shape, view, pose and skin: the server draws every yaw and time of a job from one load. */
+/** One job per body shape, view, pose, skin and elevation: the server draws every yaw and time of a job from one load. */
 function groupRequests(requests: CaptureRequest[]): CaptureRequest[][] {
   const groups = new Map<string, CaptureRequest[]>();
   for (const request of requests) {
-    const key = [request.bodyShape, request.view, request.pose ?? "", request.skin ?? ""].join("|");
+    const key = [request.bodyShape, request.view, request.pose ?? "", request.skin ?? "", request.elevationDegrees ?? 0].join("|");
     groups.set(key, [...(groups.get(key) ?? []), request]);
   }
   return [...groups.values()];
@@ -151,7 +151,7 @@ function jobFor(id: string, entity: object, input: RenderInput, group: CaptureRe
   const yaws = [...new Set(group.map((request) => request.azimuthDegrees))];
   const job: Record<string, unknown> = { id, entity, yaws, bodyShapes: [shapeLabel(first.bodyShape)], params };
   if (input.itemType === "emote") return { ...job, times: [...new Set(group.map((request) => timeOf(input, request)))] };
-  if (first.view === "wearable") return { ...job, view: "wearable" };
+  if (first.view === "wearable") return { ...job, view: "wearable", ...(first.elevationDegrees ? { pitch: -first.elevationDegrees } : {}) };
   return { ...job, view: "avatar", pose: first.pose ?? wearablePose, times: [...new Set(group.map((request) => timeOf(input, request)))] };
 }
 

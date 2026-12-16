@@ -3,7 +3,7 @@
  * says the checks found nothing wrong in what they looked at. Not a check: it adds no finding and changes no verdict.
  */
 import type { Finding } from "../types.js";
-import { isAnimatedPng } from "./png.js";
+import { isAnimatedPng, unjudgedChunks } from "./png.js";
 import { showsOnlyThumbnail } from "./rarity-image.js";
 
 // the fields the checks read or the schema bounds; one the schema lets through unknown is judged by nobody
@@ -62,6 +62,10 @@ export function unjudgedParts(input: { files: Map<string, Uint8Array>; metadata:
   if (!image) reasons.push(`the rarity image "${imagePath}" is missing`);
   if (thumbnail && isAnimatedPng(thumbnail)) reasons.push("the thumbnail is animated and only its still image was judged");
   if (image && isAnimatedPng(image)) reasons.push("the rarity image is animated and only its still image was judged");
+  for (const [name, bytes] of [["thumbnail", thumbnail], ["rarity image", image]] as const) {
+    const chunks = bytes && !isAnimatedPng(bytes) ? unjudgedChunks(bytes) : [];
+    if (chunks.length > 0) reasons.push(`the ${name} holds ${chunks.join(", ")}, which can change how a browser shows it`);
+  }
   if (thumbnail && image && !showsOnlyThumbnail(image, thumbnail, String(metadata.rarity))) reasons.push(`the rarity image "${imagePath}" is not the thumbnail over its rarity's background`);
 
   // both only warn, so the item still passes

@@ -86,7 +86,7 @@ for (let attempt = 0; !queueUrl; attempt++) {
 }
 
 step("Publishing the Builder's validation request for the collection, wrapped as SNS delivers it");
-const event = { ...REVIEW_EVENT, key: COLLECTION_ID, timestamp: Date.now(), metadata: { validationId: VALIDATION_ID, collectionId: COLLECTION_ID, items: reviewItems } };
+const event = { ...REVIEW_EVENT, key: COLLECTION_ID, timestamp: Date.now(), metadata: { validationId: VALIDATION_ID, collectionId: COLLECTION_ID, collectionName: "Example collection", items: reviewItems } };
 await sqs.send(new SendMessageCommand({ QueueUrl: queueUrl, MessageBody: JSON.stringify({ Type: "Notification", Message: JSON.stringify(event) }) }));
 
 step("Running the review job (it drains the queue and exits)");

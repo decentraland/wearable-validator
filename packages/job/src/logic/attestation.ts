@@ -29,11 +29,13 @@ export async function itemContentHash(item: Pick<ReviewItem, "metadata" | "conte
   return (await hashing.calculateMultipleHashesADR32(content, item.metadata)).hash;
 }
 
-export function attest(secret: string, body: CollectionResultBody): Attestation {
+export function attest(secret: string, body: CollectionResultBody, collectionName: string): Attestation {
   const payload = JSON.stringify({
     version: 1,
     validationId: body.validationId,
     collectionId: body.collectionId,
+    collectionName,
+    verdict: "passed",
     rulesVersion: body.rulesVersion,
     items: body.items.map(({ itemId, contentHash }) => ({ itemId, contentHash })),
     expiresAt: Date.now() + ATTESTATION_TTL_MS

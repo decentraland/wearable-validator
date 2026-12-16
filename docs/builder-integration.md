@@ -30,6 +30,7 @@ Published on the events topic, one per collection and attempt:
   "metadata": {
     "validationId": "<uuid, new for every attempt>",
     "collectionId": "<collection uuid>",
+    "collectionName": "<the collection's name, as it goes on-chain>",
     "items": [
       {
         "itemId": "<item uuid>",
@@ -45,6 +46,8 @@ Published on the events topic, one per collection and attempt:
 
 - Publish it with the SNS message attributes `type` = `builder` and `subType` = `collection-validation-requested`, as the
   other events on the topic carry theirs: the queue's subscription filters on them.
+- `collectionName` is optional, 1 to 256 characters. Without a usable one the collection is validated as usual, but a
+  `passed` result is not signed: the marketplace shows the name, so it is judged and signed with the items.
 - 1 to 50 items; each lists 1 to 256 files as `path → hash` (the rule book's `fileSize.maxEntries`). Paths are relative and stay inside the item.
 - An emote is told by `metadata.emoteDataADR74`; anything else is a wearable. An item with both `emoteDataADR74` and
   `data` is checked as one only, so it never passes.
@@ -141,6 +144,8 @@ service that does not trust the Builder (the one that approves collections on-ch
   "version": 1,
   "validationId": "<as received>",
   "collectionId": "<as received>",
+  "collectionName": "<as received>",
+  "verdict": "passed",
   "rulesVersion": "0.4.0",
   "items": [{ "itemId": "<item uuid>", "contentHash": "<recomputed by the job>" }],
   "expiresAt": 1790086400000
@@ -149,7 +154,8 @@ service that does not trust the Builder (the one that approves collections on-ch
 
 - The Builder stores and forwards both strings verbatim. It does not hold the secret, so it cannot check or forge them.
 - The service that acts on it checks the signature over `payload` before parsing it, then `expiresAt` (milliseconds since
-  the epoch, 24 hours after signing), and compares each `contentHash` with the item it is about to approve. Only
+  the epoch, 24 hours after signing) and that `verdict` is `passed`, the only one ever signed. It compares
+  `collectionName` with the name on-chain, and each `contentHash` with the item it is about to approve. Only
   `contentHash` ties the verdict to content, and only the items listed were judged: `itemId` and `collectionId` are the
   Builder's word.
 - An item missing from `items` blocks the approval: the service refuses when any item it would approve has a hash that is
@@ -173,14 +179,33 @@ collection will not be signed`). It happens when an item has:
 - code: any `.js` file or `scene.json`. A smart wearable always goes to a curator.
 - `startAnimation`, `outcomes` or `randomizeOutcomes`: a social emote's outcomes and second avatar are not rendered.
 - a metadata field that no check reads; the schema lets unknown ones through.
+- a thumbnail or `image.png` with any PNG chunk besides the pixels, `sRGB`, `bKGD` and `pHYs`. A colour profile or gamma
+  can make a browser show another picture than the one judged. The Builder's own drawings have none.
 - an `image.png` that is not what the Builder draws, the thumbnail over its rarity's background (the limits are
   `rarityImage` in the rules), or an animated thumbnail or `image.png`. Images drawn before April 2024 have other colours
   and are not signed until the Builder draws them again.
 - a `thumbnail-honesty` warning (the thumbnail may not show the item) or a `qr-code` one (an image was not scanned).
-- texts or pictures the listing review does not clear. This is one more model call per item, made only with the secret set
-  and when nothing above applies: it reads the name, description, tags and translations, and looks at the thumbnail and the
-  rest-pose renders for offensive content, scams, links and impersonation. No answer, after the usual retries, is not a
-  clearance. It does not judge copyright.
+- an emote that cannot be seen whole: it takes more than `signing.maxMoments` moments (below), a prop's clip is longer
+  than the avatar's, or a scale is animated along curves (`CUBICSPLINE`).
+- a colour texture that is not a readable PNG or JPEG.
+- texts or pictures the listing review does not clear. No answer, after the usual retries, is not a clearance. It does not
+  judge copyright.
+
+A request without `collectionName`, or one with too little of the job's runtime left, is not signed either.
+
+The listing review runs after every item is validated, only with the secret set, when the collection passed and nothing
+above applies. It asks the model about each item's name, description, tags and translations with the collection's name,
+its thumbnail, and these pictures, of one body shape when both use the same model:
+
+- the renders the checks used, without the motion pass.
+- a wearable's fourth side (270 degrees), worn and alone, and the item alone tilted 30 degrees to show its top and its
+  bottom. 30 degrees is the most the render server tilts, and it does not tilt a worn item or an emote.
+- an emote at a random moment of every half second of its clip, plus one moment in every span in which a part scaled to
+  nothing at other times shows, from two opposite sides at a random angle.
+- the model's textures, except normal, roughness and occlusion maps, without colour profiles (the player ignores them).
+
+That is one model call for most wearables and up to four at once for an emote; an item that needs more is not signed. The
+numbers are `signing` in the rules.
 
 Other warnings do not prevent the signature: they are about parts that were judged.
 

@@ -20,6 +20,8 @@ interface Png {
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 const PIXEL_CHUNKS = new Set(["IHDR", "PLTE", "tRNS", "IDAT", "IEND"]);
+// none changes what a browser shows: sRGB is how a PNG without it is read too, bKGD only suggests a page colour, and pHYs is the print size
+const HARMLESS_CHUNKS = new Set([...PIXEL_CHUNKS, "sRGB", "bKGD", "pHYs"]);
 const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
 
 export function inspectPng(bytes: Uint8Array): Png | undefined {
@@ -114,10 +116,14 @@ export function boundedPng(bytes: Uint8Array, maxPixels: number): Uint8Array | u
 }
 
 /** An APNG: browsers play its frames, while every check here sees only the still image. */
-export function isAnimatedPng(bytes: Uint8Array): boolean {
+export const isAnimatedPng = (bytes: Uint8Array): boolean => chunkTypes(bytes).includes("acTL");
+
+/** The chunks that may make a browser show something else than the pixels judged here, such as a colour profile. */
+export const unjudgedChunks = (bytes: Uint8Array): string[] => [...new Set(chunkTypes(bytes))].filter((type) => !HARMLESS_CHUNKS.has(type));
+
+function chunkTypes(bytes: Uint8Array): string[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (let offset = SIGNATURE.length; offset + 8 <= bytes.length; offset += 12 + view.getUint32(offset)) {
-    if (String.fromCharCode(...bytes.subarray(offset + 4, offset + 8)) === "acTL") return true;
-  }
-  return false;
+  const types: string[] = [];
+  for (let offset = SIGNATURE.length; offset + 8 <= bytes.length; offset += 12 + view.getUint32(offset)) types.push(String.fromCharCode(...bytes.subarray(offset + 4, offset + 8)));
+  return types;
 }

@@ -4,6 +4,7 @@ import { encode as encodePng } from "fast-png";
 import { unjudgedParts } from "./unjudged.js";
 import { showsOnlyThumbnail } from "./rarity-image.js";
 import { syntheticEntity, type SyntheticEntity } from "#test/helpers/entity.js";
+import { pngChunk } from "#test/helpers/hostile-inputs.js";
 import { animatedPngBytes, pngBytes, rarityImageBytes, syntheticZip } from "#test/helpers/synthetic.js";
 
 const URN = `urn:decentraland:matic:collections-v2:0x${"ab".repeat(20)}:0`;
@@ -69,6 +70,19 @@ describe("unjudgedParts", () => {
     assert.match(unjudgedParts(missing, []).join(), /"image.png" is missing/);
     assert.deepEqual(unjudgedParts(withFile(wearable, "image.png", animatedPngBytes(image)), []), ["the rarity image is animated and only its still image was judged"]);
     assert.deepEqual(unjudgedParts(withFile(wearable, "image.png", rarityImageBytes(wearable.files.get("thumbnail.png")!, "common", 32)), []), ['the rarity image "image.png" is not the thumbnail over its rarity\'s background']);
+  });
+
+  it("names a chunk that can repaint the thumbnail or the rarity image in a browser, and lets harmless ones through", () => {
+    const withChunk = (file: string, type: string) => {
+      const png = wearable.files.get(file)!;
+      const files = new Map(wearable.files).set(file, Buffer.concat([png.subarray(0, 33), pngChunk(type, new Uint8Array(4)), png.subarray(33)]));
+      return unjudgedParts({ ...wearable, files }, []);
+    };
+    for (const type of ["iCCP", "gAMA", "cHRM", "cICP", "tEXt", "eXIf"]) {
+      assert.deepEqual(withChunk("image.png", type), [`the rarity image holds ${type}, which can change how a browser shows it`]);
+      assert.deepEqual(withChunk("thumbnail.png", type), [`the thumbnail holds ${type}, which can change how a browser shows it`]);
+    }
+    for (const type of ["sRGB", "bKGD", "pHYs"]) assert.deepEqual(withChunk("image.png", type), []);
   });
 
   it("names an animated thumbnail", () => {
