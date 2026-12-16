@@ -152,6 +152,10 @@ the Builder (the one that approves collections on-chain):
   the epoch, 24 hours after signing), and compares each `contentHash` with the item it is about to approve. Only
   `contentHash` ties the verdict to content, and only the items listed were judged: `itemId` and `collectionId` are the
   Builder's word.
+- An item missing from `items` blocks the approval: the service refuses when any item it would approve has a hash that is
+  not listed, since the Builder chooses which items to send.
+- A proof stays valid for its 24 hours whatever happens next. Right before approving, the service checks that it belongs
+  to the collection's latest review and that no curator has rejected the collection since.
 - `rejected` and `error` results never carry it.
 - Deploy order: builder-server first. It drops the result fields it does not know without an error, so until it knows
   `attestation` every proof would be lost. Set the secret once builder-server stores the field.
