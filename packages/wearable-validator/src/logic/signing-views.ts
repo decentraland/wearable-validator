@@ -1,13 +1,13 @@
 /**
  * What a listing review has to see before a verdict is signed and the recipe does not draw: the sides and moments the
- * checks never look at, and the pictures in the model's textures. Not a check: it adds no finding and changes no verdict.
+ * checks never look at, and the pictures in a wearable's textures. Not a check: it adds no finding and changes no verdict.
  */
 import { loadInput } from "../loader.js";
 import { manifest } from "../manifest/index.js";
 import type { CaptureRecord, CaptureRequest, CheckContext, Input, ParsedModel, Renderer, ReviewImage } from "../types.js";
-import { clipSeconds, randomMoments, visibleWindows } from "./clip-moments.js";
+import { clipDuration } from "./animation.js";
 import { captureRequest, digest, inputDigest, resolveCaptures } from "./captures.js";
-import { fitsModel, isJpegBytes } from "./images.js";
+import { isJpegBytes } from "./images.js";
 import { boundedPng } from "./png.js";
 
 /** What one listing review call takes besides the thumbnail and the rarity image, which every call shows. */
@@ -26,10 +26,11 @@ export async function signingViews(input: Input, renderer: Renderer, drawn: Capt
   ctx.services = { renderer };
   ctx.signal = signal;
   const models = await distinctModels(ctx);
-  const textures = await modelTextures(models);
+  const emote = ctx.itemType === "emote";
+  // an emote that is signed draws no geometry, so nothing to texture
+  const textures = emote ? [] : await modelTextures(models);
   if (typeof textures === "string") return textures;
-  const requests = ctx.itemType === "emote" ? await emoteRequests(ctx, models, renderer.buildId) : await wearableRequests(ctx, models, renderer.buildId);
-  if (typeof requests === "string") return requests;
+  const requests = emote ? await emoteRequests(ctx, models, renderer.buildId) : await wearableRequests(ctx, models, renderer.buildId);
   const shapes = models.map(({ bodyShapes }) => bodyShapes[0]);
   // in green skin the motion pass only shows the same item again
   const seen = drawn.filter(({ request }) => !request.skin && shapes.includes(request.bodyShape));
@@ -68,22 +69,26 @@ async function wearableRequests(ctx: CheckContext, models: ParsedModel[], build:
   return Promise.all(models.flatMap(({ bodyShapes, mainFile }) => views.map((view) => captureRequest(ctx, { ...base, bodyShape: bodyShapes[0], mainFile, ...view }))));
 }
 
-async function emoteRequests(ctx: CheckContext, models: ParsedModel[], build: string): Promise<CaptureRequest[] | string> {
+async function emoteRequests(ctx: CheckContext, models: ParsedModel[], build: string): Promise<CaptureRequest[]> {
   const base = await baseRequest(ctx, build);
   const requests: CaptureRequest[] = [];
   for (const { doc, bodyShapes, mainFile } of models) {
-    const seconds = clipSeconds(doc);
-    if (typeof seconds === "string") return seconds;
-    const windows = visibleWindows(doc, seconds);
-    if (typeof windows === "string") return windows;
-    const moments = randomMoments(seconds, windows);
-    if (moments.length > manifest.signing.maxMoments) return `the emote takes ${moments.length} moments to see whole, over the ${manifest.signing.maxMoments} that are rendered`;
+    const seconds = Math.max(0, ...doc.getRoot().listAnimations().map(clipDuration));
     // two opposite sides, from an angle as unpredictable as the moments
-    const side = crypto.getRandomValues(new Uint8Array(1))[0] % 180;
-    for (const timeFraction of moments)
+    const side = Math.floor(random() * 180);
+    for (const timeFraction of randomMoments(seconds))
       for (const azimuthDegrees of [side, side + 180]) requests.push(await captureRequest(ctx, { ...base, bodyShape: bodyShapes[0], mainFile, view: "avatar", azimuthDegrees, timeFraction }));
   }
   return requests;
+}
+
+/** Uniform in [0, 1) from the system's random source: Math.random can be predicted. */
+const random = (): number => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+
+/** One random moment in each equal segment of the clip: fixed ones would tell a creator when nobody looks. Four decimals are what the render server tells stills apart by. */
+export function randomMoments(seconds: number): number[] {
+  const segments = Math.max(1, Math.ceil(seconds / manifest.signing.momentSpacingSeconds));
+  return [...new Set(Array.from({ length: segments }, (_, i) => Math.round(((i + random()) / segments) * 10_000) / 10_000))];
 }
 
 /** The distinct colour textures of the models, without the colour profiles and metadata that the renderer ignores. */
@@ -99,7 +104,6 @@ async function modelTextures(models: ParsedModel[]): Promise<ReviewImage[] | str
       const jpeg = bytes && isJpegBytes(bytes);
       const plain = jpeg ? jpegWithoutMetadata(bytes) : bytes && boundedPng(bytes, manifest.images.maxDecodePixels);
       if (!plain) return `the texture "${texture.getName() || texture.getURI() || "unnamed"}" could not be read as PNG or JPEG`;
-      if (!fitsModel(plain)) return `the texture "${texture.getName() || texture.getURI() || "unnamed"}" is larger than the ${manifest.signing.maxImageEdge} pixels the model reads in full`;
       const key = await digest(plain);
       if (!byDigest.has(key)) byDigest.set(key, { id: `texture-${byDigest.size + 1}`, label: "A texture of the model, laid out flat.", bytes: plain, mimeType: jpeg ? "image/jpeg" : "image/png" });
     }

@@ -556,7 +556,8 @@ describe("the review job", () => {
       const emote = await syntheticEntity(await syntheticZip({ kind: "emote" }), urn(7));
       const clip = emote.metadata.emoteDataADR74 as object;
       const social = { ...emote, metadata: { ...emote.metadata, emoteDataADR74: { ...clip, randomizeOutcomes: false, startAnimation: { loop: false, Armature: { animation: "Pose_Avatar" } }, outcomes: [{ title: "Hug", loop: false, clips: { Armature: { animation: "Pose_Avatar" } } }] } } };
-      for (const entity of [await withFile("notes.txt"), await smartWearable(), repainted, social, { ...clean, metadata: { ...clean.metadata, banner: "Anything" } }]) {
+      const prop = await syntheticEntity(await syntheticZip({ kind: "emote", glb: await syntheticGlb({ prop: {}, animation: { name: "Pose_Avatar", seconds: 2 } }) }), urn(8));
+      for (const entity of [prop, await withFile("notes.txt"), await smartWearable(), repainted, social, { ...clean, metadata: { ...clean.metadata, banner: "Anything" } }]) {
         const reviewer = flakyReviewer({});
         const items = [item(entity, ITEMS[0]), item(clean, ITEMS[1])];
         const signing = await run([entity, clean], items, undefined, undefined, reviewer);
@@ -605,7 +606,7 @@ describe("the review job", () => {
     });
 
     it("reviews an emote's moments in as many calls as they take, and signs only when every one clears it", async () => {
-      const glb = await syntheticGlb({ animation: { name: "Test_Avatar", seconds: 10, loopSeam: true } });
+      const glb = await syntheticGlb({ withoutGeometry: true, animation: { name: "Test_Avatar", seconds: 10, loopSeam: true } });
       const emote = await syntheticEntity(await syntheticZip({ kind: "emote", glb }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:8`);
       const clearing = flakyReviewer({});
       assert.ok((await run([emote], [item(emote, ITEMS[0])], undefined, undefined, clearing)).body.attestation);
@@ -615,6 +616,33 @@ describe("the review job", () => {
       let calls = 0;
       const once = flakyReviewer({}, { listing: (request) => ({ verdict: calls++ ? "ok" : "curator", summary: "A hidden picture.", reviewedCaptureIds: request.images.map(({ id }) => id) }) });
       assert.equal((await run([emote], [item(emote, ITEMS[0])], undefined, undefined, once)).body.attestation, undefined);
+    });
+
+    it("posts an unsigned pass when the listing review throws", async () => {
+      const throwing = flakyReviewer({}, { listing: () => { throw new Error("socket closed"); } });
+      const plain = await run([clean], [item(clean, ITEMS[0])], "");
+      assert.equal((await run([clean], [item(clean, ITEMS[0])], undefined, undefined, throwing)).raw, plain.raw);
+    });
+
+    it("cuts the listing review on stop() and still posts the unsigned pass", async () => {
+      const builder = fakeBuilder([clean]);
+      const answering = fakeReviewer();
+      let asked = 0;
+      let stop = () => {};
+      const reviewer: Reviewer = {
+        review: (request, signal) => {
+          if (request.check !== "listing") return answering.review(request, signal);
+          asked++;
+          return new Promise((_, reject) => {
+            signal!.addEventListener("abort", () => reject(signal!.reason));
+            setImmediate(() => stop());
+          });
+        }
+      };
+      const { reviewJob, queue } = await job(builder, [envelope(request([item(clean, ITEMS[0])], { collectionName: NAME }))], undefined, SECRET, reviewer, undefined, SIGNING_SECRET);
+      stop = () => reviewJob.stop();
+      assert.equal(await reviewJob.drain({ maxRuntimeMs: 60 * 60_000, emptyReceivesToExit: 1 }), 1);
+      assert.deepEqual([asked, builder.body().verdict, builder.body().attestation, queue.deleted], [1, "passed", undefined, ["r0"]]);
     });
 
     it("posts an unsigned pass in time when the render server hangs on the views for the signature", async () => {
@@ -701,7 +729,7 @@ describe("the review job", () => {
     });
 
     it("sends an emote that passes every check to a curator when it also carries wearable data", async () => {
-      const emote = await syntheticEntity(await syntheticZip({ kind: "emote" }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:2`);
+      const emote = await syntheticEntity(await syntheticZip({ kind: "emote", glb: await syntheticGlb({ withoutGeometry: true, animation: { name: "Pose_Avatar", seconds: 2 } }) }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:2`);
       const pure = await run([emote], [item(emote, ITEMS[0])]);
       assert.deepEqual([pure.body.verdict, "attestation" in pure.body], ["passed", true]);
       const { body } = await run([emote], [item(emote, ITEMS[0], { metadata: { ...emote.metadata, data: clean.metadata.data } })]);

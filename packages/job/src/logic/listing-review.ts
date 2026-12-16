@@ -44,7 +44,7 @@ export interface Listing extends SigningViews {
 }
 
 /** In as many calls at once as the images take, each with every text, the thumbnail and the rarity image; all must clear the item. */
-export async function reviewListing(reviewer: Reviewer, { collectionName, metadata, thumbnail, rarityImage, captures, textures }: Listing): Promise<ListingOutcome> {
+export async function reviewListing(reviewer: Reviewer, { collectionName, metadata, thumbnail, rarityImage, captures, textures }: Listing, signal?: AbortSignal): Promise<ListingOutcome> {
   const { name, description, i18n } = metadata;
   const { tags } = (metadata.emoteDataADR74 ?? metadata.data) as { tags?: unknown };
   const images: ReviewImage[] = [
@@ -64,13 +64,13 @@ export async function reviewListing(reviewer: Reviewer, { collectionName, metada
     { id: "thumbnail", label: "The item's marketplace picture.", bytes: thumbnail, mimeType: "image/png" },
     { id: "rarity-image", label: "The marketplace picture over its rarity's background.", bytes: rarityImage, mimeType: "image/png" }
   ];
-  const outcomes = await Promise.all(Array.from({ length: calls }, (_, i) => ask(reviewer, { ...shared, images: [...pictures, ...images.slice(i * perCall, (i + 1) * perCall)] })));
+  const outcomes = await Promise.all(Array.from({ length: calls }, (_, i) => ask(reviewer, { ...shared, images: [...pictures, ...images.slice(i * perCall, (i + 1) * perCall)] }, signal)));
   const refused = outcomes.filter(({ reason }) => reason);
   return refused.find(({ retryable }) => !retryable) ?? refused[0] ?? {};
 }
 
-async function ask(reviewer: Reviewer, request: ReviewRequest): Promise<ListingOutcome> {
-  const result = await reviewer.review(request);
+async function ask(reviewer: Reviewer, request: ReviewRequest, signal?: AbortSignal): Promise<ListingOutcome> {
+  const result = await reviewer.review(request, signal);
   if (!result.ok) return { reason: `the listing review was not answered: ${result.reason}`, retryable: result.retryable };
   if (result.metadata.promptDigest !== request.promptDigest) return { reason: "the listing review answered another prompt" };
   const answer = (result.answer ?? {}) as { verdict?: unknown; summary?: unknown; reviewedCaptureIds?: unknown };

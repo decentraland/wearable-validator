@@ -147,10 +147,16 @@ export function sizeOf(item: ReviewItem, files: Map<string, Uint8Array>): ItemSi
   return { bytes: uniqueBytesTotal(files.values()), limit: fileSizeLimit(item.itemType, category) };
 }
 
+interface Unsigned {
+  item?: string;
+  reason: string;
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 /** A passed item, with what its signature is decided on. */
 interface JudgedItem {
   item: ReviewItem;
-  result: ItemResult;
   files: Map<string, Uint8Array>;
   captures: CaptureRecord[];
 }
@@ -317,18 +323,24 @@ export function createReviewJob(components: ReviewJobComponents) {
    * Why a passed collection must not be signed, or undefined: a signature approves it with no human, so everything it
    * covers must have been judged. Unlike a finding or a withheld pass, the reason is only logged: a curator approves it.
    */
-  async function whyUnsigned({ collectionName }: ValidationRequest, judged: JudgedItem[]): Promise<{ item?: string; reason: string } | undefined> {
-    if (!collectionName) return { reason: "the request names no collection, and the marketplace shows its name" };
-    // what needs no rendering and no model first, over every item
-    for (const { item, result, files } of judged) {
-      const unjudged = unjudgedParts(entityInput(item, files), result.findings);
-      if (unjudged.length > 0) return { item: item.itemId, reason: unjudged.join("; ") };
-    }
-    for (const item of judged) {
-      const reason = await whyNotCleared(collectionName, item);
-      if (reason) return { item: item.item.itemId, reason };
+  async function whyUnsigned(collectionName: string, judged: JudgedItem[]): Promise<Unsigned | undefined> {
+    // shifted, so that each item's files and views are freed once it is done
+    for (let next = judged.shift(); next; next = judged.shift()) {
+      const reason = await whyNotCleared(collectionName, next).catch(messageOf);
+      if (reason) return { item: next.item.itemId, reason };
     }
     return undefined;
+  }
+
+  /** What already rules a signature out without rendering or asking the model. */
+  function whyUnsignable(item: ReviewItem, result: ItemResult, files: Map<string, Uint8Array> | undefined): Unsigned | undefined {
+    if (result.passed !== true || !files) return { item: item.itemId, reason: "it did not pass" };
+    try {
+      const unjudged = unjudgedParts(entityInput(item, files), result.findings);
+      return unjudged.length > 0 ? { item: item.itemId, reason: unjudged.join("; ") } : undefined;
+    } catch (error) {
+      return { item: item.itemId, reason: messageOf(error) };
+    }
   }
 
   async function whyNotCleared(collectionName: string, { item, files, captures }: JudgedItem): Promise<string | undefined> {
@@ -348,12 +360,12 @@ export function createReviewJob(components: ReviewJobComponents) {
     const tooLate = noRetry(["listing"], 0);
     if (tooLate) return tooLate;
     const listing = { collectionName, metadata: item.metadata, thumbnail: thumbnailOf(item, files)!, rarityImage: files.get(String(item.metadata.image))!, ...views };
-    let outcome = await reviewListing(reviewer, listing);
+    let outcome = await reviewListing(reviewer, listing, stopped.signal);
     for (const delayMs of retryDelaysMs) {
       if (!outcome.retryable || noRetry(["listing"], delayMs)) break;
       await sleep(delayMs, stopped.signal);
       if (stopping) break;
-      outcome = await reviewListing(reviewer, listing);
+      outcome = await reviewListing(reviewer, listing, stopped.signal);
     }
     return outcome.reason;
   }
@@ -407,6 +419,7 @@ export function createReviewJob(components: ReviewJobComponents) {
       const items: ItemResult[] = [];
       const withheld = new Set<ItemResult>();
       const judgedItems: JudgedItem[] = [];
+      let unsigned: Unsigned | undefined = request.collectionName ? undefined : { reason: "the request names no collection, and the marketplace shows its name" };
       for (const item of request.items) {
         const { result: judged, thumbnail, captures, size, files } = await validateItem(item);
         const reason = await whyWithheld(item);
@@ -417,11 +430,15 @@ export function createReviewJob(components: ReviewJobComponents) {
         }
         items.push(result);
         if (run) await slack.itemValidated(run.thread, { item, result, thumbnail, captures, size });
-        if (verdictSigningSecret && result.passed === true && files) judgedItems.push({ item, result, files, captures });
+        if (!verdictSigningSecret || unsigned) continue;
+        unsigned = whyUnsignable(item, result, files);
+        // one item is enough to leave the collection unsigned, so nothing is kept for the others
+        if (unsigned) judgedItems.length = 0;
+        else judgedItems.push({ item, files: files!, captures: captures.filter(({ request: view }) => !view.skin) });
       }
       const body = collectionResult(request, items, withheld);
       if (verdictSigningSecret && body.verdict === "passed") {
-        const unsigned = await whyUnsigned(request, judgedItems).catch((error: unknown) => ({ reason: error instanceof Error ? error.message : String(error) }));
+        unsigned ??= await whyUnsigned(request.collectionName!, judgedItems);
         if (unsigned) log.warn("a pass of this collection will not be signed", { collection: request.collectionId, ...unsigned });
         else body.attestation = attest(verdictSigningSecret, body, request.collectionName!);
       }

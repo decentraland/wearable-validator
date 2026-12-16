@@ -183,6 +183,8 @@ describe("ai", () => {
     const credentials = await oauthCredentials();
     const apiError = (status: number, type: string, message: string) => () => Response.json({ type: "error", error: { type, message } }, { status });
     const cases: [string, () => Response, boolean][] = [
+      ["too large", apiError(413, "request_too_large", "Request exceeds the maximum size"), false],
+      ["too many tokens", apiError(400, "invalid_request_error", "prompt is too long: 214015 tokens > 200000 maximum"), false],
       ["overloaded", apiError(529, "overloaded_error", "Overloaded"), true],
       ["server error", apiError(500, "api_error", "Internal server error"), true],
       ["rate limited", apiError(429, "rate_limit_error", "Number of requests has exceeded your rate limit"), true],
@@ -201,6 +203,7 @@ describe("ai", () => {
       assert.equal(result.ok, false, name);
       if (result.ok) return;
       assert.equal(result.retryable === true, retryable, `${name}: ${result.reason}`);
+      if (name.startsWith("too ")) assert.match(result.reason, /refused the request for its size/);
     }
   });
 

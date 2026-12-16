@@ -4,6 +4,7 @@
  */
 import type { Finding } from "../types.js";
 import { manifest } from "../manifest/index.js";
+import { readModelJson } from "./gltf.js";
 import { fitsModel } from "./images.js";
 import { isAnimatedPng, unjudgedChunks } from "./png.js";
 import { showsOnlyThumbnail } from "./rarity-image.js";
@@ -23,6 +24,16 @@ const SOUND = /\.(mp3|ogg)$/i;
 
 const record = (value: unknown): Record<string, unknown> => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/** Whether a model file holds any mesh, in a scene or not; unreadable counts as one. */
+function drawsGeometry(bytes: Uint8Array | undefined): boolean {
+  try {
+    const { meshes } = readModelJson(bytes!);
+    return meshes !== undefined && !(Array.isArray(meshes) && meshes.length === 0);
+  } catch {
+    return true;
+  }
+}
 
 /**
  * One reason per unjudged part of an item that passed; none when everything it holds was judged, except its texts and
@@ -57,6 +68,9 @@ export function unjudgedParts(input: { files: Map<string, Uint8Array>; metadata:
     if (CODE.test(file)) reasons.push(`smart wearable: "${file}" is code, which a curator reviews`);
     else if (!judgedHashes.has(hash)) reasons.push(SOUND.test(file) ? `no check listens to "${file}"` : `no check reads "${file}"`);
   }
+
+  // a prop can be shown for an instant anywhere in the clip, and no set of stills rules that out
+  if (emote && representations.some(({ mainFile }) => drawsGeometry(files.get(String(mainFile))))) reasons.push("the emote draws its own geometry, or its model could not be read: a curator reviews every emote with a prop");
 
   const thumbnail = files.get(thumbnailPath);
   const image = files.get(imagePath);
