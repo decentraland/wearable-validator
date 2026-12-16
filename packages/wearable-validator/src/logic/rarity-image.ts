@@ -33,15 +33,16 @@ function samples(target: number, targetSize: number, sourceSize: number): [numbe
 }
 
 /**
- * Whether `image` is `thumbnail` drawn over its rarity's background and nothing more. Pixels are compared one by one
- * and averaged per cell, so resampling differences along edges pass and an added drawing, even a small one, does not.
+ * Whether `image` is `thumbnail` drawn over its rarity's background, as far as pixels tell: averages allow for resampling
+ * along edges, and the count of pixels far off catches thin strokes. A faint or tiny drawing still passes, so whoever
+ * acts on this has to look at `image` too.
  */
 export function showsOnlyThumbnail(image: Uint8Array, thumbnail: Uint8Array, rarity: string): boolean {
   if (!Rarity.validate(rarity)) return false;
   const actual = decode(image);
   const source = decode(thumbnail);
   if (!actual || !source) return false;
-  const { gridCells, maxCellDifference, maxMeanDifference } = manifest.rarityImage;
+  const { gridCells, maxCellDifference, maxMeanDifference, maxPixelDifference, maxOutlierRatio } = manifest.rarityImage;
   const { width, height } = actual;
   if (width < gridCells || height < gridCells) return false;
   const [inner, outer] = Rarity.getGradient(rarity).map(channels);
@@ -49,6 +50,7 @@ export function showsOnlyThumbnail(image: Uint8Array, thumbnail: Uint8Array, rar
   const sums = new Float64Array(gridCells * gridCells);
   const counts = new Uint32Array(gridCells * gridCells);
   let total = 0;
+  let outliers = 0;
   for (let y = 0; y < height; y++) {
     const rows = samples(y, height, source.height);
     for (let x = 0; x < width; x++) {
@@ -73,7 +75,8 @@ export function showsOnlyThumbnail(image: Uint8Array, thumbnail: Uint8Array, rar
       sums[cell] += difference;
       counts[cell]++;
       total += difference;
+      if (difference > maxPixelDifference) outliers++;
     }
   }
-  return total / (width * height) <= maxMeanDifference && sums.every((sum, cell) => sum / counts[cell] <= maxCellDifference);
+  return total / (width * height) <= maxMeanDifference && outliers / (width * height) <= maxOutlierRatio && sums.every((sum, cell) => sum / counts[cell] <= maxCellDifference);
 }

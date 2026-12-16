@@ -591,7 +591,8 @@ describe("the review job", () => {
       const { text } = sent!.texts![0];
       assert.ok(!text.includes("</file>"), "a text cannot close the tag it is sent in");
       assert.deepEqual(JSON.parse(text), { collectionName: NAME, name: clean.metadata.name, description: metadata.description, tags: ["test"], i18n: metadata.i18n });
-      assert.equal(sent!.images[0].id, "thumbnail");
+      assert.deepEqual(sent!.images.slice(0, 2).map(({ id }) => id), ["thumbnail", "rarity-image"]);
+      assert.deepEqual(sent!.images[1].bytes, clean.files.get("image.png"));
       const ids = sent!.images.map(({ id }) => id);
       for (const id of ["BaseMale-avatar-000", "BaseMale-avatar-270", "BaseMale-wearable-270", "BaseMale-wearable-000-above", "BaseMale-wearable-000-below"]) assert.ok(ids.includes(id), id);
       assert.equal(ids.filter((id) => id.startsWith("Base")).length, 10);
@@ -609,10 +610,45 @@ describe("the review job", () => {
       const clearing = flakyReviewer({});
       assert.ok((await run([emote], [item(emote, ITEMS[0])], undefined, undefined, clearing)).body.attestation);
       assert.equal(clearing.calls.listing, 2);
-      assert.equal(new Set(clearing.seen.listing.map(([thumbnail]) => thumbnail)).size, 1, "each call sees the thumbnail");
+      assert.equal(new Set(clearing.seen.listing.map(([thumbnail, rarityImage]) => `${thumbnail} ${rarityImage}`)).size, 1, "each call sees the thumbnail and the rarity image");
+      assert.ok(clearing.seen.listing.every((images) => images.length <= manifest.ai.maxImages));
       let calls = 0;
       const once = flakyReviewer({}, { listing: (request) => ({ verdict: calls++ ? "ok" : "curator", summary: "A hidden picture.", reviewedCaptureIds: request.images.map(({ id }) => id) }) });
       assert.equal((await run([emote], [item(emote, ITEMS[0])], undefined, undefined, once)).body.attestation, undefined);
+    });
+
+    it("posts an unsigned pass in time when the render server hangs on the views for the signature", async () => {
+      const builder = fakeBuilder([clean]);
+      const logs = silentLogs();
+      const config = createConfigComponent({ BUILDER_API_URL: `${API}/`, BUILDER_CALLBACK_SECRET: SECRET });
+      const reviewer = flakyReviewer({});
+      const working = fakeRenderer({ started: 0 });
+      let servers = 0;
+      let stopped = 0;
+      const renderer: typeof working = {
+        forItem: async (itemId) => {
+          const server = await working.forItem(itemId);
+          if (++servers === 1) return server;
+          return {
+            ...server,
+            capture: (_input, _requests, signal) => new Promise((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason))),
+            stop: async () => void stopped++
+          };
+        }
+      };
+      const reviewJob = createReviewJob({
+        logs, renderer, reviewer, verdictSigningSecret: SIGNING_SECRET,
+        queue: fakeQueue([envelope(request([item(clean, ITEMS[0])], { collectionName: NAME }))]),
+        builder: await createBuilderComponent({ config, logs, fetch: builder.fetch, sleep: async () => {} }),
+        slack: await createSlackComponent({ config, logs })
+      });
+      const started = Date.now();
+      // what is left once a model call's worst case is set aside
+      const renderBudgetMs = 4000;
+      await reviewJob.drain({ maxRuntimeMs: manifest.ai.timeoutMs + renderBudgetMs, emptyReceivesToExit: 1 });
+      assert.ok(Date.now() - started < renderBudgetMs + 3000);
+      assert.deepEqual([servers, stopped, reviewer.calls.listing], [2, 1, undefined]);
+      assert.deepEqual([builder.body().verdict, builder.body().attestation], ["passed", undefined]);
     });
 
     it("draws nothing more without a signing secret, or for a collection that did not pass", async () => {

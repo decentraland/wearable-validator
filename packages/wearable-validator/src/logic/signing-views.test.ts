@@ -107,6 +107,9 @@ describe("signingViews", () => {
 
   it("names a texture that cannot be shown", async () => {
     assert.match(String((await views({ textureImages: [{ bytes: new Uint8Array(40), mimeType: "image/webp" }] })).result), /could not be read as PNG or JPEG/);
+    const { result, asked } = await views({ textureImages: [{ size: 2048 }], animations: [avatar(4)] }, "emote");
+    assert.match(String(result), /is larger than the 1024 pixels/);
+    assert.equal(asked.length, 0);
   });
 
   it("draws an emote from two opposite sides at each moment, a brief prop included", async () => {

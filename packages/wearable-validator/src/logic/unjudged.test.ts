@@ -1,6 +1,7 @@
 import { before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { encode as encodePng } from "fast-png";
+import { decode as decodePng, encode as encodePng } from "fast-png";
+import { manifest } from "../manifest/index.js";
 import { unjudgedParts } from "./unjudged.js";
 import { showsOnlyThumbnail } from "./rarity-image.js";
 import { syntheticEntity, type SyntheticEntity } from "#test/helpers/entity.js";
@@ -85,6 +86,11 @@ describe("unjudgedParts", () => {
     for (const type of ["sRGB", "bKGD", "pHYs"]) assert.deepEqual(withChunk("image.png", type), []);
   });
 
+  it("names a thumbnail the model would not read in full", () => {
+    const large = pngBytes(manifest.signing.maxImageEdge + 1, 8);
+    assert.match(unjudgedParts({ ...wearable, files: new Map(wearable.files).set("thumbnail.png", large) }, []).join(), /the thumbnail is larger than the 1024 pixels/);
+  });
+
   it("names an animated thumbnail", () => {
     const { files } = withFile(wearable, "thumbnail.png", animatedPngBytes(wearable.files.get("thumbnail.png")!));
     assert.deepEqual(unjudgedParts({ ...wearable, files }, []), ["the thumbnail is animated and only its still image was judged"]);
@@ -102,6 +108,18 @@ describe("showsOnlyThumbnail", () => {
   it("accepts the Builder's drawing at another size than the thumbnail's", () => {
     assert.ok(showsOnlyThumbnail(rarityImageBytes(pngBytes(512, 512, true), "epic"), pngBytes(1024, 1024, true), "epic"));
     assert.ok(showsOnlyThumbnail(rarityImageBytes(pngBytes(512, 512, true), "epic"), pngBytes(256, 256, true), "epic"));
+  });
+
+  it("refuses hairline text, which no average notices", () => {
+    const image = rarityImageBytes(pngBytes(512, 512, true), "common");
+    const png = decodePng(image);
+    // 20 strokes, 1 pixel wide and 10 long
+    for (let stroke = 0; stroke < 20; stroke++) for (let y = 250; y < 260; y++) for (let c = 0; c < 3; c++) {
+      const at = (y * png.width + 100 + stroke * 8) * png.channels + c;
+      png.data[at] = (png.data[at] + 128) % 256;
+    }
+    assert.ok(showsOnlyThumbnail(image, pngBytes(512, 512, true), "common"));
+    assert.ok(!showsOnlyThumbnail(encodePng({ ...png, data: png.data }), pngBytes(512, 512, true), "common"));
   });
 
   it("refuses another rarity's background where the thumbnail is transparent", () => {

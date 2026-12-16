@@ -3,6 +3,8 @@
  * says the checks found nothing wrong in what they looked at. Not a check: it adds no finding and changes no verdict.
  */
 import type { Finding } from "../types.js";
+import { manifest } from "../manifest/index.js";
+import { fitsModel } from "./images.js";
 import { isAnimatedPng, unjudgedChunks } from "./png.js";
 import { showsOnlyThumbnail } from "./rarity-image.js";
 
@@ -65,6 +67,7 @@ export function unjudgedParts(input: { files: Map<string, Uint8Array>; metadata:
   for (const [name, bytes] of [["thumbnail", thumbnail], ["rarity image", image]] as const) {
     const chunks = bytes && !isAnimatedPng(bytes) ? unjudgedChunks(bytes) : [];
     if (chunks.length > 0) reasons.push(`the ${name} holds ${chunks.join(", ")}, which can change how a browser shows it`);
+    if (bytes && !fitsModel(bytes)) reasons.push(`the ${name} is larger than the ${manifest.signing.maxImageEdge} pixels the model reads in full`);
   }
   if (thumbnail && image && !showsOnlyThumbnail(image, thumbnail, String(metadata.rarity))) reasons.push(`the rarity image "${imagePath}" is not the thumbnail over its rarity's background`);
 

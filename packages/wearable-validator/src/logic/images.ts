@@ -70,6 +70,12 @@ export function imageDimensions(bytes: Uint8Array): ImageDimensions | undefined 
   return dimensions && dimensions.width > 0 && dimensions.height > 0 ? { width: dimensions.width, height: dimensions.height } : undefined;
 }
 
+/** False for an image the model would get shrunk: whatever is small in it would go unread. */
+export function fitsModel(bytes: Uint8Array): boolean {
+  const size = imageDimensions(bytes);
+  return !!size && Math.max(size.width, size.height) <= manifest.signing.maxImageEdge;
+}
+
 /** PNG alpha: IHDR color type 4 (gray+alpha) / 6 (RGBA), or palette (3) with a tRNS chunk. */
 export function pngHasAlpha(bytes: Uint8Array): boolean {
   const colorType = pngHeader(bytes)?.colorType;

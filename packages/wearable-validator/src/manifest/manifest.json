@@ -71,7 +71,9 @@
   "rarityImage": {
     "gridCells": 64,
     "maxCellDifference": 24,
-    "maxMeanDifference": 4
+    "maxMeanDifference": 4,
+    "maxPixelDifference": 40,
+    "maxOutlierRatio": 0.00025
   },
   "signing": {
     "momentSpacingSeconds": 0.5,
@@ -79,6 +81,7 @@
     "minVisibleScale": 0.05,
     "wearableAzimuthDegrees": 270,
     "elevationDegrees": 30,
+    "maxImageEdge": 1024,
     "maxReviewCalls": 4
   },
   "boundingBox": {

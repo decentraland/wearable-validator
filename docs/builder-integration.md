@@ -70,7 +70,7 @@ Published on the events topic, one per collection and attempt:
   "validationId": "<as received>",
   "collectionId": "<as received>",
   "verdict": "rejected",
-  "rulesVersion": "0.4.0",
+  "rulesVersion": "0.8.9",
   "items": [
     {
       "itemId": "<item uuid>",
@@ -146,7 +146,7 @@ service that does not trust the Builder (the one that approves collections on-ch
   "collectionId": "<as received>",
   "collectionName": "<as received>",
   "verdict": "passed",
-  "rulesVersion": "0.4.0",
+  "rulesVersion": "0.8.9",
   "items": [{ "itemId": "<item uuid>", "contentHash": "<recomputed by the job>" }],
   "expiresAt": 1790086400000
 }
@@ -187,15 +187,17 @@ collection will not be signed`). It happens when an item has:
 - a `thumbnail-honesty` warning (the thumbnail may not show the item) or a `qr-code` one (an image was not scanned).
 - an emote that cannot be seen whole: it takes more than `signing.maxMoments` moments (below), a prop's clip is longer
   than the avatar's, or a scale is animated along curves (`CUBICSPLINE`).
-- a colour texture that is not a readable PNG or JPEG.
+- a colour texture that is not a readable PNG or JPEG, or any picture wider or taller than `signing.maxImageEdge`: the model
+  would get it shrunk. Only an emote's textures can be that large and still pass.
 - texts or pictures the listing review does not clear. No answer, after the usual retries, is not a clearance. It does not
   judge copyright.
 
-A request without `collectionName`, or one with too little of the job's runtime left, is not signed either.
+A request without `collectionName` is not signed either, nor one whose renders and model call do not fit in what is left
+of the job's runtime: the result is then posted unsigned.
 
 The listing review runs after every item is validated, only with the secret set, when the collection passed and nothing
 above applies. It asks the model about each item's name, description, tags and translations with the collection's name,
-its thumbnail, and these pictures, of one body shape when both use the same model:
+its thumbnail and `image.png`, and these pictures, of one body shape when both use the same model:
 
 - the renders the checks used, without the motion pass.
 - a wearable's fourth side (270 degrees), worn and alone, and the item alone tilted 30 degrees to show its top and its

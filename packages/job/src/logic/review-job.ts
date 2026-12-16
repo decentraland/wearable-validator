@@ -139,7 +139,7 @@ function visualVerdict(visual: Result): boolean | null {
 /**
  * The item's size as the catalyst counts it — every file once, thumbnail and rarity image included — against its
  * ceiling, so Slack shows the same total the size check measures even when nothing fails. Not part of the Builder's
- * callback: its schema is strict.
+ * callback: its schema drops fields it does not know.
  */
 export function sizeOf(item: ReviewItem, files: Map<string, Uint8Array>): ItemSize {
   const data = item.metadata.data as { category?: unknown } | undefined;
@@ -335,9 +335,19 @@ export function createReviewJob(components: ReviewJobComponents) {
     const late = noRetry(["listing"], 0);
     if (late) return late;
     const drawer = await renderer.forItem(item.itemId);
-    const views = await signingViews(entityInput(item, files), drawer, captures).finally(() => drawer.stop().catch(() => {}));
+    // a hung render server must leave time for the model call; a timer holds at most 2^31 - 1 ms
+    const renderMs = Math.floor(Math.min(Math.max(deadline - Date.now() - manifest.ai.timeoutMs, 0), 2 ** 31 - 1));
+    const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(renderMs)]);
+    const views = await signingViews(entityInput(item, files), drawer, captures, signal)
+      .catch((error: unknown) => {
+        if (signal.aborted) return "the renders did not finish in the runtime budget left";
+        throw error;
+      })
+      .finally(() => drawer.stop().catch(() => {}));
     if (typeof views === "string") return views;
-    const listing = { collectionName, metadata: item.metadata, thumbnail: thumbnailOf(item, files)!, ...views };
+    const tooLate = noRetry(["listing"], 0);
+    if (tooLate) return tooLate;
+    const listing = { collectionName, metadata: item.metadata, thumbnail: thumbnailOf(item, files)!, rarityImage: files.get(String(item.metadata.image))!, ...views };
     let outcome = await reviewListing(reviewer, listing);
     for (const delayMs of retryDelaysMs) {
       if (!outcome.retryable || noRetry(["listing"], delayMs)) break;

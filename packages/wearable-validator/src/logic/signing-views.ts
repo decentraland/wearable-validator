@@ -7,8 +7,11 @@ import { manifest } from "../manifest/index.js";
 import type { CaptureRecord, CaptureRequest, CheckContext, Input, ParsedModel, Renderer, ReviewImage } from "../types.js";
 import { clipSeconds, randomMoments, visibleWindows } from "./clip-moments.js";
 import { captureRequest, digest, inputDigest, resolveCaptures } from "./captures.js";
-import { isJpegBytes } from "./images.js";
+import { fitsModel, isJpegBytes } from "./images.js";
 import { boundedPng } from "./png.js";
+
+/** What one listing review call takes besides the thumbnail and the rarity image, which every call shows. */
+export const SIGNING_IMAGES_PER_CALL = manifest.ai.maxImages - 2;
 
 export interface SigningViews {
   /** The recipe's views of each distinct model, without the motion pass, then the ones drawn for the signature. */
@@ -17,20 +20,24 @@ export interface SigningViews {
 }
 
 /** `drawn`: the captures the checks used. A string is why the item cannot be shown whole, so must not be signed. */
-export async function signingViews(input: Input, renderer: Renderer, drawn: CaptureRecord[]): Promise<SigningViews | string> {
+export async function signingViews(input: Input, renderer: Renderer, drawn: CaptureRecord[], signal?: AbortSignal): Promise<SigningViews | string> {
   const { ctx } = await loadInput(input, {});
   if (!ctx?.models.length) return "the model could not be read";
   ctx.services = { renderer };
+  ctx.signal = signal;
   const models = await distinctModels(ctx);
   const textures = await modelTextures(models);
   if (typeof textures === "string") return textures;
   const requests = ctx.itemType === "emote" ? await emoteRequests(ctx, models, renderer.buildId) : await wearableRequests(ctx, models, renderer.buildId);
   if (typeof requests === "string") return requests;
-  const extra = await resolveCaptures(ctx, requests);
-  if (typeof extra === "string") return extra;
   const shapes = models.map(({ bodyShapes }) => bodyShapes[0]);
   // in green skin the motion pass only shows the same item again
-  return { captures: [...drawn.filter(({ request }) => !request.skin && shapes.includes(request.bodyShape)), ...extra], textures };
+  const seen = drawn.filter(({ request }) => !request.skin && shapes.includes(request.bodyShape));
+  const images = seen.length + requests.length + textures.length;
+  const { maxReviewCalls } = manifest.signing;
+  if (images > SIGNING_IMAGES_PER_CALL * maxReviewCalls) return `the item takes ${images} images to see whole, more than fit in ${maxReviewCalls} model calls`;
+  const extra = await resolveCaptures(ctx, requests);
+  return typeof extra === "string" ? extra : { captures: [...seen, ...extra], textures };
 }
 
 /** The Builder keeps a copy of the same model per body shape, and one copy shows everything. */
@@ -92,6 +99,7 @@ async function modelTextures(models: ParsedModel[]): Promise<ReviewImage[] | str
       const jpeg = bytes && isJpegBytes(bytes);
       const plain = jpeg ? jpegWithoutMetadata(bytes) : bytes && boundedPng(bytes, manifest.images.maxDecodePixels);
       if (!plain) return `the texture "${texture.getName() || texture.getURI() || "unnamed"}" could not be read as PNG or JPEG`;
+      if (!fitsModel(plain)) return `the texture "${texture.getName() || texture.getURI() || "unnamed"}" is larger than the ${manifest.signing.maxImageEdge} pixels the model reads in full`;
       const key = await digest(plain);
       if (!byDigest.has(key)) byDigest.set(key, { id: `texture-${byDigest.size + 1}`, label: "A texture of the model, laid out flat.", bytes: plain, mimeType: jpeg ? "image/jpeg" : "image/png" });
     }

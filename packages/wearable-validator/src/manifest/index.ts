@@ -65,10 +65,10 @@ export interface Manifest {
     /** …and its outline stays within this share of the image's longer side beyond the image's edges. */
     qrEdgeMarginRatio: number;
   };
-  /** How far, in 0-255 colour levels, image.png may be from the thumbnail drawn over its rarity's background: in any cell of the grid, and on average. */
-  rarityImage: { gridCells: number; maxCellDifference: number; maxMeanDifference: number };
-  /** What is looked at before a passed verdict is signed, on top of the recipe; no check reads it. elevationDegrees is the most the render server tilts an item. */
-  signing: { momentSpacingSeconds: number; maxMoments: number; minVisibleScale: number; wearableAzimuthDegrees: number; elevationDegrees: number; maxReviewCalls: number };
+  /** How far, in 0-255 colour levels, image.png may be from the thumbnail drawn over its rarity's background: in any cell of the grid, on average, and in single pixels, of which maxOutlierRatio may be further off. */
+  rarityImage: { gridCells: number; maxCellDifference: number; maxMeanDifference: number; maxPixelDifference: number; maxOutlierRatio: number };
+  /** What is looked at before a passed verdict is signed, on top of the recipe; no check reads it. elevationDegrees is the most the render server tilts an item; the model gets an image over maxImageEdge shrunk, with its small text unreadable. */
+  signing: { momentSpacingSeconds: number; maxMoments: number; minVisibleScale: number; wearableAzimuthDegrees: number; elevationDegrees: number; maxImageEdge: number; maxReviewCalls: number };
   boundingBox: { width: number; height: number; depth: number };
   text: { nameMax: number; descriptionMax: number; forbiddenChars: string[]; tagsMax: number };
   skeleton: {
