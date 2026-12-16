@@ -25,13 +25,11 @@ const SOUND = /\.(mp3|ogg)$/i;
 const record = (value: unknown): Record<string, unknown> => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** Whether a model file holds any mesh, in a scene or not; unreadable counts as one. */
-function drawsGeometry(bytes: Uint8Array | undefined): boolean {
+function isReadableModel(bytes: Uint8Array | undefined): boolean {
   try {
-    const { meshes } = readModelJson(bytes!);
-    return meshes !== undefined && !(Array.isArray(meshes) && meshes.length === 0);
+    return bytes !== undefined && readModelJson(bytes) !== undefined;
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -69,8 +67,7 @@ export function unjudgedParts(input: { files: Map<string, Uint8Array>; metadata:
     else if (!judgedHashes.has(hash)) reasons.push(SOUND.test(file) ? `no check listens to "${file}"` : `no check reads "${file}"`);
   }
 
-  // a prop can be shown for an instant anywhere in the clip, and no set of stills rules that out
-  if (emote && representations.some(({ mainFile }) => drawsGeometry(files.get(String(mainFile))))) reasons.push("the emote draws its own geometry, or its model could not be read: a curator reviews every emote with a prop");
+  for (const file of new Set(representations.map(({ mainFile }) => String(mainFile)))) if (!isReadableModel(files.get(file))) reasons.push(`the model "${file}" could not be read`);
 
   const thumbnail = files.get(thumbnailPath);
   const image = files.get(imagePath);

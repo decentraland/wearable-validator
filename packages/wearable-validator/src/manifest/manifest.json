@@ -77,6 +77,9 @@
   },
   "signing": {
     "momentSpacingSeconds": 0.5,
+    "maxMoments": 48,
+    "minVisibleMeters": 0.02,
+    "minMoveMeters": 0.5,
     "wearableAzimuthDegrees": 270,
     "elevationDegrees": 30,
     "maxImageEdge": 1024,

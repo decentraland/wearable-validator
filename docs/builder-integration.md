@@ -187,9 +187,11 @@ collection will not be signed`). It happens when an item has:
   `rarityImage` in the rules), or an animated thumbnail or `image.png`. Images drawn before April 2024 have other colours
   and are not signed until the Builder draws them again.
 - a `thumbnail-honesty` warning (the thumbnail may not show the item) or a `qr-code` one (an image was not scanned).
-- an emote that draws its own geometry: a model with any mesh, used by a scene or not. Its props always go to a curator.
-- a wearable's colour texture that cannot be read, or a thumbnail or `image.png` wider or taller than
-  `signing.maxImageEdge`: the model would get it shrunk.
+- a model that cannot be read.
+- an emote that takes more than `signing.maxMoments` moments to review (below), a prop's clip longer than the avatar's,
+  or a prop whose scale is animated along curves (`CUBICSPLINE`).
+- a colour texture that is not a readable PNG or JPEG, or any picture wider or taller than `signing.maxImageEdge`: the
+  model would get it shrunk. Only an emote's textures can be that large and still pass.
 - texts or pictures the listing review does not clear. No answer, after the usual retries, is not a clearance. It does not
   judge copyright.
 
@@ -203,11 +205,11 @@ its thumbnail and `image.png`, and these pictures, of one body shape when both u
 - the renders the checks used, without the motion pass.
 - a wearable's fourth side (270 degrees), worn and alone, and the item alone tilted 30 degrees to show its top and its
   bottom. 30 degrees is the most the render server tilts, and it does not tilt a worn item or an emote.
-- an emote's avatar at a random moment of every half second of the clip, from two opposite sides at a random angle: its
-  gestures.
-- a wearable's textures, except normal, roughness and occlusion maps, without colour profiles (the player ignores them).
+- an emote at a random moment of every half second of its clip, and at more where a prop appears or moves far, from two
+  opposite sides at a random angle. Its props are judged on these stills, not on the whole clip.
+- the model's textures, except normal, roughness and occlusion maps, without colour profiles (the player ignores them).
 
-That is one model call for most wearables and two at once for a long emote; an item that needs more than
+That is one model call for most wearables and up to four at once for an emote; an item that needs more than
 `signing.maxReviewCalls` is not signed. The numbers are `signing` in the rules.
 
 Other warnings do not prevent the signature: they are about parts that were judged.

@@ -67,8 +67,6 @@ export interface SyntheticOptions {
   animations?: SyntheticAnimationOptions[];
   /** Add a prop armature (Armature_Prop) with a mesh and optional bones. */
   prop?: SyntheticPropOptions;
-  /** Only the skeleton and its clips, as an emote without a prop is exported. */
-  withoutGeometry?: boolean;
   /** Add N extra materials/textures beyond the first. */
   extraMaterials?: number;
   texture?: { size: number; nonSquare?: boolean; bytes?: Uint8Array };
@@ -349,11 +347,6 @@ export async function syntheticGlb(options: SyntheticOptions = {}): Promise<Uint
     const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation("LINEAR");
     const channel = doc.createAnimationChannel().setTargetNode(target).setTargetPath(path).setSampler(sampler);
     doc.createAnimation(spec.name).addSampler(sampler).addChannel(channel);
-  }
-
-  if (options.withoutGeometry) {
-    const root = doc.getRoot();
-    for (const part of [...root.listMeshes(), ...root.listSkins(), ...root.listMaterials(), ...root.listTextures()]) part.dispose();
   }
 
   return io.writeBinary(doc);

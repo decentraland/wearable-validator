@@ -352,7 +352,7 @@ export function createReviewJob(components: ReviewJobComponents) {
     const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(renderMs)]);
     const views = await signingViews(entityInput(item, files), drawer, captures, signal)
       .catch((error: unknown) => {
-        if (signal.aborted) return "the renders did not finish in the runtime budget left";
+        if (signal.aborted) return stopping ? "the job is stopping" : "the renders did not finish in the runtime budget left";
         throw error;
       })
       .finally(() => drawer.stop().catch(() => {}));

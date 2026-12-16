@@ -18,7 +18,7 @@ The curators' website and its run server live in the dcl-regenesislabs fork; thi
 
 ## Hard rules
 
-- **Zero crypto.** No contracts, signers, vouchers. ADR-44 signed fetch is request auth only.
+- **Zero crypto.** No contracts, signers, vouchers. ADR-44 signed fetch is request auth only, and the job signs its requests and verdicts with an HMAC; nothing signs on-chain.
 - **UX & DevEx are the product.** Readable API names (`triangle-count`, never `M-01` as API — rule IDs are metadata). Every finding is creator-facing: what's wrong, where, measured vs limit, how to fix. All findings at once — never fail-fast.
 - **Every number lives in `src/manifest/manifest.json`** — code holds only algorithms. Rules changes are governance acts (version = rules version).
   The Blender toolkit (`decentraland/dcl-blender-toolkit`) vendors the published `manifest.json` into its `src/rules/` and reads every limit from it; its CI only warns when the published manifest differs from its copy. `version`, `triangles`, `textures`, `materials`, `emote`, `fileSize` and every key nested under them must not be renamed or moved (adding keys is fine). A manifest change ships to creators only after a release here and `make sync-rules` there: name that in the PR description.

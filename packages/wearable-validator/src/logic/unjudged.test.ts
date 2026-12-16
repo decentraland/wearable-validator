@@ -5,20 +5,17 @@ import { manifest } from "../manifest/index.js";
 import { unjudgedParts } from "./unjudged.js";
 import { showsOnlyThumbnail } from "./rarity-image.js";
 import { syntheticEntity, type SyntheticEntity } from "#test/helpers/entity.js";
-import { patchGlbJson } from "#test/helpers/glb-json.js";
 import { pngChunk } from "#test/helpers/hostile-inputs.js";
-import { animatedPngBytes, pngBytes, rarityImageBytes, syntheticGlb, syntheticZip } from "#test/helpers/synthetic.js";
+import { animatedPngBytes, pngBytes, rarityImageBytes, syntheticZip } from "#test/helpers/synthetic.js";
 
 const URN = `urn:decentraland:matic:collections-v2:0x${"ab".repeat(20)}:0`;
 const bytes = new TextEncoder().encode("anything");
-
-const CLIP = { name: "Pose_Avatar", seconds: 2 };
 
 let wearable: SyntheticEntity;
 let emote: SyntheticEntity;
 before(async () => {
   wearable = await syntheticEntity(await syntheticZip(), URN);
-  emote = await syntheticEntity(await syntheticZip({ kind: "emote", glb: await syntheticGlb({ withoutGeometry: true, animation: CLIP }) }), URN);
+  emote = await syntheticEntity(await syntheticZip({ kind: "emote" }), URN);
 });
 
 const withFile = (entity: SyntheticEntity, file: string, content = bytes, hash = `hash-of-${file}`): SyntheticEntity => ({
@@ -55,12 +52,8 @@ describe("unjudgedParts", () => {
     for (const file of ["bin/game.js", "male/bin/index.JS", "male/scene.json"]) assert.match(unjudgedParts(withFile(wearable, file, bytes, hash), []).join(), /smart wearable/);
   });
 
-  it("names an emote that holds any geometry, drawn by a scene or not, or a model that cannot be read", async () => {
-    const withModel = (model: Uint8Array) => unjudgedParts({ ...emote, files: new Map(emote.files).set("model.glb", model) }, []).join();
-    const bare = await syntheticGlb({ withoutGeometry: true, animation: CLIP });
-    assert.equal(withModel(bare), "");
-    const orphan = patchGlbJson(bare, (json) => void (json.meshes = [{ primitives: [{ attributes: {} }] }]));
-    for (const model of [await syntheticGlb({ prop: {}, animation: CLIP }), await syntheticGlb({ animation: CLIP }), orphan, bytes]) assert.match(withModel(model), /draws its own geometry, or its model could not be read/);
+  it("names a model that cannot be read", () => {
+    for (const entity of [wearable, emote]) assert.deepEqual(unjudgedParts({ ...entity, files: new Map(entity.files).set("model.glb", bytes) }, []), ['the model "model.glb" could not be read']);
   });
 
   it("names a social emote once, by any of its fields", () => {
