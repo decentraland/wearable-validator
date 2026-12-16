@@ -68,6 +68,11 @@
     "qrMaxSideRatio": 2,
     "qrEdgeMarginRatio": 0.05
   },
+  "rarityImage": {
+    "gridCells": 64,
+    "maxCellDifference": 24,
+    "maxMeanDifference": 4
+  },
   "boundingBox": {
     "width": 2.42,
     "height": 2.42,

@@ -6,13 +6,14 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import type { ILoggerComponent } from "@well-known-components/interfaces";
-import { fileSizeLimit, fixes, manifest, registry, uniqueBytesTotal, validate, type CaptureRecord, type Finding, type Input, type Result, type Reviewer } from "@dcl-regenesislabs/wearable-validator";
+import { fileSizeLimit, fixes, manifest, registry, uniqueBytesTotal, unjudgedParts, validate, type CaptureRecord, type Finding, type Input, type Result, type Reviewer } from "@dcl-regenesislabs/wearable-validator";
 import { CallbackRefused, type IBuilderComponent } from "../adapters/builder.js";
 import type { IRendererComponent } from "../adapters/renderer.js";
 import type { ISlackComponent, ItemSize } from "../adapters/slack.js";
 import type { IWorkQueueComponent, QueueMessage } from "../adapters/work-queue.js";
 import { attest, itemContentHash, type Attestation } from "./attestation.js";
 import { runCodeChecks } from "./code-checks.js";
+import { reviewListing } from "./listing-review.js";
 import { InvalidReviewRequest, parseReviewRequest, summarizeRequest, type ReviewItem, type ValidationRequest } from "./review-request.js";
 
 const CODE_CHECKS_TIMEOUT_MS = 120_000;
@@ -73,7 +74,7 @@ export interface CollectionResultBody {
   retryable?: boolean;
   rulesVersion: string;
   items: ItemResult[];
-  /** passed only, and only with a signing secret: proves the verdict to a service that does not trust the Builder. */
+  /** passed only, with a signing secret and every part of every item judged: proves the verdict to a service that does not trust the Builder. */
   attestation?: Attestation;
 }
 
@@ -88,7 +89,7 @@ export interface ReviewJobComponents {
   visualRetryDelaysMs?: number[];
   /** Waits `ms`, or less once `signal` aborts (stop() was called). Tests pass one that returns at once. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-  /** Signs passed verdicts; unset, they carry no attestation. */
+  /** Signs passed verdicts whose every part was judged; unset, none carries an attestation. */
   verdictSigningSecret?: string;
 }
 
@@ -280,7 +281,7 @@ export function createReviewJob(components: ReviewJobComponents) {
   }
 
   /** One item's result, with what Slack shows of it: the thumbnail and the rendered views. */
-  async function validateItem(item: ReviewItem): Promise<{ result: ItemResult; thumbnail?: Uint8Array; captures: CaptureRecord[]; size?: ItemSize }> {
+  async function validateItem(item: ReviewItem): Promise<{ result: ItemResult; thumbnail?: Uint8Array; captures: CaptureRecord[]; size?: ItemSize; files?: Map<string, Uint8Array> }> {
     const started = Date.now();
     let files: Map<string, Uint8Array> | undefined;
     let size: ItemSize | undefined;
@@ -294,11 +295,33 @@ export function createReviewJob(components: ReviewJobComponents) {
       const visual = await renderAndReview(item, input);
       const result = itemResult(item, gate, visual);
       log.info("item validated", { item: item.itemId, passed: String(result.passed), ms: Date.now() - started });
-      return { result, thumbnail: thumbnailOf(item, files), captures: visual.captures, size };
+      return { result, thumbnail: thumbnailOf(item, files), captures: visual.captures, size, files };
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       log.warn("item could not be validated", { item: item.itemId, reason });
       return { result: { itemId: item.itemId, contentHash: item.contentHash, passed: null, findings: [], error: reason }, thumbnail: files && thumbnailOf(item, files), captures: [], size };
+    }
+  }
+
+  /**
+   * Why a passed item must not be signed, or undefined: a signature approves it with no human, so everything its hash
+   * covers must have been judged. Unlike a finding or a withheld pass, the reason is only logged: a curator approves it.
+   */
+  async function whyUnsigned(item: ReviewItem, result: ItemResult, files: Map<string, Uint8Array>, captures: CaptureRecord[], askModel: boolean): Promise<string | undefined> {
+    try {
+      const unjudged = unjudgedParts({ files, metadata: item.metadata, content: Object.entries(item.contents).map(([file, hash]) => ({ file, hash })) }, result.findings);
+      if (unjudged.length > 0) return unjudged.join("; ");
+      if (!askModel) return undefined;
+      let outcome = await reviewListing(reviewer, item.metadata, thumbnailOf(item, files)!, captures);
+      for (const delayMs of retryDelaysMs) {
+        if (!outcome.retryable || noRetry(["listing"], delayMs)) break;
+        await sleep(delayMs, stopped.signal);
+        if (stopping) break;
+        outcome = await reviewListing(reviewer, item.metadata, thumbnailOf(item, files)!, captures);
+      }
+      return outcome.reason;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
     }
   }
 
@@ -350,8 +373,10 @@ export function createReviewJob(components: ReviewJobComponents) {
       const run = await slack.collectionStarted(request);
       const items: ItemResult[] = [];
       const withheld = new Set<ItemResult>();
+      // one item that cannot be signed leaves the whole collection to a curator
+      let signable = true;
       for (const item of request.items) {
-        const { result: judged, thumbnail, captures, size } = await validateItem(item);
+        const { result: judged, thumbnail, captures, size, files } = await validateItem(item);
         const reason = await whyWithheld(item);
         const result = reason ? withoutPass(judged, reason) : judged;
         if (reason) {
@@ -360,9 +385,19 @@ export function createReviewJob(components: ReviewJobComponents) {
         }
         items.push(result);
         if (run) await slack.itemValidated(run.thread, { item, result, thumbnail, captures, size });
+        if (!verdictSigningSecret) continue;
+        if (result.passed !== true || !files) {
+          signable = false;
+          continue;
+        }
+        const unsigned = await whyUnsigned(item, result, files, captures, signable);
+        if (unsigned) {
+          signable = false;
+          log.warn("a pass of this collection will not be signed", { collection: request.collectionId, item: item.itemId, reason: unsigned });
+        }
       }
       const body = collectionResult(request, items, withheld);
-      if (verdictSigningSecret && body.verdict === "passed") body.attestation = attest(verdictSigningSecret, body);
+      if (verdictSigningSecret && signable && body.verdict === "passed") body.attestation = attest(verdictSigningSecret, body);
       if (run) await slack.collectionFinished(run.message, request, body, Date.now() - started);
       const outcome = await postResult(request, body);
       log.info("collection validated", { validation: request.validationId, collection: request.collectionId, items: items.length, verdict: body.verdict, ms: Date.now() - started });

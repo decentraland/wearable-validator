@@ -1,5 +1,7 @@
 import { unpackZip } from "../../src/loader.js";
 import { contentHash } from "../../src/logic/content-hash.js";
+import { decodePngSafe } from "../../src/logic/images.js";
+import { rarityImageBytes } from "./synthetic.js";
 
 /** What a catalyst answers for a pointer: the entity the run server and the site fetch, plus the bytes behind each hash. */
 export interface SyntheticEntity {
@@ -24,13 +26,13 @@ export async function syntheticEntity(zip: Uint8Array, urn: string, metadataOver
     if (MANIFEST_NAMES.includes(path)) manifest = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
     else files.set(path, bytes);
   }
-  // a deployed item also carries its rarity image; the builder zip has only the thumbnail, so it stands in
+  // a deployed item also carries the rarity image the Builder draws from its thumbnail
   const thumbnail = files.get("thumbnail.png");
-  if (thumbnail && !files.has("image.png")) files.set("image.png", thumbnail);
+  if (thumbnail && !files.has("image.png")) files.set("image.png", decodePngSafe(thumbnail) ? rarityImageBytes(thumbnail, String(manifest.rarity ?? "common")) : thumbnail);
   const content: { file: string; hash: string }[] = [];
   for (const [file, bytes] of files) content.push({ file, hash: await contentHash(bytes, 1) });
   const emote = unpacked.has("emote.json");
-  const { name, description, rarity, data, ...rest } = manifest;
+  const { name, description, rarity, data, play_mode: _, ...rest } = manifest;
   const collectionAddress = /collections-v2:(0x[0-9a-f]{40})/i.exec(urn)?.[1] ?? "0x" + "0".repeat(40);
   const bothShapes = ["urn:decentraland:off-chain:base-avatars:BaseMale", "urn:decentraland:off-chain:base-avatars:BaseFemale"];
   const representations = (Array.isArray((data as { representations?: unknown[] } | undefined)?.representations) ? (data as { representations: Record<string, unknown>[] }).representations : [{ bodyShapes: bothShapes, mainFile: "model.glb", contents: ["model.glb"] }])

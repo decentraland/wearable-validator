@@ -65,6 +65,8 @@ export interface Manifest {
     /** …and its outline stays within this share of the image's longer side beyond the image's edges. */
     qrEdgeMarginRatio: number;
   };
+  /** How far, in 0-255 colour levels, image.png may be from the thumbnail drawn over its rarity's background: in any cell of the grid, and on average. */
+  rarityImage: { gridCells: number; maxCellDifference: number; maxMeanDifference: number };
   boundingBox: { width: number; height: number; depth: number };
   text: { nameMax: number; descriptionMax: number; forbiddenChars: string[]; tagsMax: number };
   skeleton: {

@@ -127,8 +127,8 @@ Compute it over the raw body, before JSON parsing.
 
 ### The attestation
 
-With `VERDICT_SIGNING_SECRET` set, a `passed` result also carries proof of the verdict for a service that does not trust
-the Builder (the one that approves collections on-chain):
+With `VERDICT_SIGNING_SECRET` set, a `passed` result whose every part was judged also carries proof of the verdict for a
+service that does not trust the Builder (the one that approves collections on-chain):
 
 ```json
 "attestation": { "payload": "{\"version\":1,…}", "signature": "sha256=<hex HMAC-SHA256 of payload>" }
@@ -156,9 +156,33 @@ the Builder (the one that approves collections on-chain):
   not listed, since the Builder chooses which items to send.
 - A proof stays valid for its 24 hours whatever happens next. Right before approving, the service checks that it belongs
   to the collection's latest review and that no curator has rejected the collection since.
-- `rejected` and `error` results never carry it.
+- `rejected` and `error` results never carry it, and neither does a `passed` one with a part nobody judged (below).
 - Deploy order: builder-server first. It drops the result fields it does not know without an error, so until it knows
   `attestation` every proof would be lost. Set the secret once builder-server stores the field.
+
+#### When a `passed` result is not signed
+
+`contentHash` covers the whole metadata and every file, and a signature approves them with no human. So one item with a
+part nobody judged leaves its collection without `attestation`, and a curator approves it as without signing. The
+verdict, the findings and the rest of the body stay the same; the reason is only in the job's log (`a pass of this
+collection will not be signed`). It happens when an item has:
+
+- a file that is not a representation's `mainFile`, the thumbnail or the rarity image, nor a copy of one (same hash),
+  whether a representation lists it or not. An emote's sound is one: its format and length are checked, but nothing
+  listens to it.
+- code: any `.js` file or `scene.json`. A smart wearable always goes to a curator.
+- `startAnimation`, `outcomes` or `randomizeOutcomes`: a social emote's outcomes and second avatar are not rendered.
+- a metadata field that no check reads; the schema lets unknown ones through.
+- an `image.png` that is not what the Builder draws, the thumbnail over its rarity's background (the limits are
+  `rarityImage` in the rules), or an animated thumbnail or `image.png`. Images drawn before April 2024 have other colours
+  and are not signed until the Builder draws them again.
+- a `thumbnail-honesty` warning (the thumbnail may not show the item) or a `qr-code` one (an image was not scanned).
+- texts or pictures the listing review does not clear. This is one more model call per item, made only with the secret set
+  and when nothing above applies: it reads the name, description, tags and translations, and looks at the thumbnail and the
+  rest-pose renders for offensive content, scams, links and impersonation. No answer, after the usual retries, is not a
+  clearance. It does not judge copyright.
+
+Other warnings do not prevent the signature: they are about parts that were judged.
 
 ## Trying it locally
 

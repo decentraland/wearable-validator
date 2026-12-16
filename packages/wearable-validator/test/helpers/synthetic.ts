@@ -1,5 +1,6 @@
 import { Document, WebIO, type Material, type Node } from "@gltf-transform/core";
-import { encode as encodePng } from "fast-png";
+import { Rarity } from "@dcl/schemas";
+import { decode as decodePng, encode as encodePng } from "fast-png";
 import JSZip from "jszip";
 import { AVATAR_BONE_NAMES } from "../../src/manifest/index.js";
 
@@ -378,6 +379,41 @@ export function pngBytes(width: number, height: number, opaque = false, channels
     }
   }
   return encodePng({ width, height, data, channels });
+}
+
+/** The rarity image the Builder draws: an RGBA thumbnail over its rarity's radial gradient, with an optional square of another colour drawn on top. */
+export function rarityImageBytes(thumbnail: Uint8Array, rarity: string, square = 0): Uint8Array {
+  const source = decodePng(thumbnail);
+  const { width, height } = source;
+  const [inner, outer] = Rarity.getGradient(rarity as Rarity).map((hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)));
+  const data = new Uint8Array(width * height * 4).fill(255);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      const distance = Math.min(1, Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2) / (width / 1.75));
+      const alpha = source.channels === 4 ? source.data[at + 3] / 255 : 1;
+      for (let c = 0; c < 3; c++) {
+        const background = inner[c] + (outer[c] - inner[c]) * distance;
+        data[at + c] = x < square && y < square ? 0 : Math.round(source.data[(y * width + x) * source.channels + c] * alpha + background * (1 - alpha));
+      }
+    }
+  }
+  return encodePng({ width, height, data, channels: 4 });
+}
+
+/** The same PNG declaring an animation (APNG's acTL chunk) after its header. */
+export function animatedPngBytes(png: Uint8Array): Uint8Array {
+  const chunk = new Uint8Array(20);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, 8);
+  chunk.set([0x61, 0x63, 0x54, 0x4c], 4);
+  view.setUint32(8, 2);
+  view.setUint32(16, pngCrc(chunk.subarray(4, 16)));
+  const out = new Uint8Array(png.length + chunk.length);
+  out.set(png.subarray(0, 33), 0);
+  out.set(chunk, 33);
+  out.set(png.subarray(33), 33 + chunk.length);
+  return out;
 }
 
 /** An 8-bit palette PNG whose transparency lives in a tRNS chunk, as the Builder exports thumbnails: a transparent border ring unless `opaque`. */

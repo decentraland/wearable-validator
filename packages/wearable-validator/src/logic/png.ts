@@ -112,3 +112,12 @@ export function boundedPng(bytes: Uint8Array, maxPixels: number): Uint8Array | u
   }
   return safe;
 }
+
+/** An APNG: browsers play its frames, while every check here sees only the still image. */
+export function isAnimatedPng(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let offset = SIGNATURE.length; offset + 8 <= bytes.length; offset += 12 + view.getUint32(offset)) {
+    if (String.fromCharCode(...bytes.subarray(offset + 4, offset + 8)) === "acTL") return true;
+  }
+  return false;
+}
