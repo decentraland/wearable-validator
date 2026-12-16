@@ -13,13 +13,26 @@ const CONCURRENCY = 6;
 const DEFAULT_MAX_ITEM_BYTES = 32 * 1024 * 1024;
 // the callback's backoff; past the last try the message stays on the queue and SQS retries the whole collection
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000];
+// enough to read which field the Builder refused in the log
+const MAX_ANSWER_LENGTH = 1_000;
 export const SIGNATURE_HEADER = "x-wearable-validator-signature";
 export const TIMESTAMP_HEADER = "x-wearable-validator-timestamp";
+
+/** The Builder answered the callback with a 4xx it meant: posting the same body again would get the same answer. */
+export class CallbackRefused extends Error {
+  constructor(
+    readonly status: number,
+    collectionId: string,
+    answer: string
+  ) {
+    super(`The Builder callback answered ${status} for collection ${collectionId}${answer ? `: ${answer}` : "."}`);
+  }
+}
 
 export interface IBuilderComponent {
   /** The item's files by path; rejects past the per-item cap or when storage does not answer. */
   fetchFiles(item: ReviewItem): Promise<Map<string, Uint8Array>>;
-  /** Rejects unless the callback answered 2xx within its retries; resolves at once when no callback is configured. */
+  /** Rejects unless the callback answered 2xx within its retries, with CallbackRefused on a final 4xx; resolves at once when no callback is configured. */
   postResult(collectionId: string, body: unknown): Promise<void>;
 }
 
@@ -95,8 +108,11 @@ export async function createBuilderComponent(components: BuilderComponents): Pro
           return;
         }
         // a refusal the Builder meant (another 4xx) is final
-        if (res && !retryable(res.status)) throw new Error(`The Builder callback answered ${res.status} for collection ${collectionId}.`);
-        if (res) reason = `HTTP ${res.status}`;
+        if (res && !retryable(res.status)) throw new CallbackRefused(res.status, collectionId, (await res.text().catch(() => "")).slice(0, MAX_ANSWER_LENGTH));
+        if (res) {
+          reason = `HTTP ${res.status}`;
+          await res.body?.cancel().catch(() => {});
+        }
         if (attempt >= RETRY_DELAYS_MS.length) throw new Error(`The Builder callback did not take the result for collection ${collectionId}: ${reason}.`);
         log.warn("callback failed: retrying", { collection: collectionId, attempt: attempt + 1, reason });
         await sleep(RETRY_DELAYS_MS[attempt]);
