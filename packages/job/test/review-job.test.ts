@@ -23,6 +23,8 @@ const VALIDATION = "44444444-5555-4666-8777-888888888888";
 const COLLECTION = "99999999-8888-4777-8666-555555555555";
 const ITEMS = ["11111111-2222-4333-8444-555555555555", "22222222-3333-4444-8555-666666666666"];
 
+const FINAL_ERROR = { validationId: VALIDATION, collectionId: COLLECTION, rulesVersion: manifest.version, items: [], verdict: "error", retryable: false };
+
 const item = (entity: SyntheticEntity, itemId: string, overrides: Record<string, unknown> = {}) => ({
   itemId,
   contentHash: `bafkrei${itemId.slice(0, 8)}`,
@@ -419,12 +421,44 @@ describe("the review job", () => {
     const flaky = fakeBuilder([clean], [503, 429, 408]);
     assert.equal(await (await job(flaky)).reviewJob.process(message(envelope(request([item(clean, ITEMS[0])])))), "delete");
     assert.equal(flaky.posts.length, 4);
-    const refused = fakeBuilder([clean], [400]);
+    const refused = fakeBuilder([clean], [401]);
     assert.equal(await (await job(refused)).reviewJob.process(message(envelope(request([item(clean, ITEMS[0])])))), "retry");
-    assert.equal(refused.posts.length, 1, "a 400 is not retried");
+    assert.equal(refused.posts.length, 1, "a 401 is not retried");
     const down = fakeBuilder([clean], [500, 500, 500, 500, 500]);
     assert.equal(await (await job(down)).reviewJob.process(message(envelope(request([item(clean, ITEMS[0])])))), "retry");
     assert.equal(down.posts.length, 5);
+  });
+
+  it("replaces a result the Builder refuses with a final error, so the collection is not validated again", async () => {
+    for (const status of [400, 413]) {
+      const builder = fakeBuilder([clean], [status]);
+      assert.equal(await (await job(builder)).reviewJob.process(message(envelope(request([item(clean, ITEMS[0])])))), "delete");
+      assert.equal(builder.posts.length, 2);
+      assert.deepEqual(builder.body(1), FINAL_ERROR);
+    }
+    const stubborn = fakeBuilder([clean], [400, 400]);
+    assert.equal(await (await job(stubborn)).reviewJob.process(message(envelope(request([item(clean, ITEMS[0])])))), "delete", "another validation would end the same way");
+    assert.equal(stubborn.posts.length, 2);
+  });
+
+  it("answers a request it refuses with a final error when it names the collection and the attempt", async () => {
+    const tooMany = Array.from({ length: 51 }, () => item(clean, ITEMS[0]));
+    const builder = fakeBuilder([clean]);
+    assert.equal(await (await job(builder)).reviewJob.process(message(envelope(request(tooMany)))), "delete");
+    assert.deepEqual([builder.posts.length, builder.downloads.length], [1, 0]);
+    assert.equal(builder.posts[0].url, `${API}/v1/collections/${COLLECTION}/validation-result`);
+    assert.deepEqual(builder.body(), FINAL_ERROR);
+
+    const unnamed = fakeBuilder([clean]);
+    assert.equal(await (await job(unnamed)).reviewJob.process(message(envelope(request(tooMany, { validationId: "1" })))), "delete");
+    assert.equal(unnamed.posts.length, 0);
+
+    const down = fakeBuilder([clean], [500, 500, 500, 500, 500]);
+    assert.equal(await (await job(down)).reviewJob.process(message(envelope(request(tooMany)))), "retry", "the Builder still has to be told");
+
+    const refusing = fakeBuilder([clean], [400]);
+    assert.equal(await (await job(refusing)).reviewJob.process(message(envelope(request(tooMany)))), "delete", "every redelivery would post the same body");
+    assert.equal(refusing.posts.length, 1);
   });
 
   it("drains the queue, deleting only what reached the Builder or can never be read, then exits on an empty queue", async () => {

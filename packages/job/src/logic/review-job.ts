@@ -7,7 +7,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { ILoggerComponent } from "@well-known-components/interfaces";
 import { fileSizeLimit, fixes, manifest, registry, uniqueBytesTotal, validate, type CaptureRecord, type Finding, type Input, type Result, type Reviewer } from "@dcl-regenesislabs/wearable-validator";
-import type { IBuilderComponent } from "../adapters/builder.js";
+import { CallbackRefused, type IBuilderComponent } from "../adapters/builder.js";
 import type { IRendererComponent } from "../adapters/renderer.js";
 import type { ISlackComponent, ItemSize } from "../adapters/slack.js";
 import type { IWorkQueueComponent, QueueMessage } from "../adapters/work-queue.js";
@@ -17,6 +17,9 @@ import { InvalidReviewRequest, parseReviewRequest, summarizeRequest, type Review
 const CODE_CHECKS_TIMEOUT_MS = 120_000;
 // a transient SQS error must not end the drain: nothing relaunches this task until the next collection
 const MAX_CONSECUTIVE_RECEIVE_FAILURES = 5;
+// the Builder cannot take this body (malformed or too large), and validating again would build the same one
+const BODY_REFUSED = new Set([400, 413]);
+const isBodyRefused = (error: unknown): error is CallbackRefused => error instanceof CallbackRefused && BODY_REFUSED.has(error.status);
 // the checks that need the renderer or the model: run after the code checks, with both
 const MODEL_CHECKS = registry.filter((check) => check.group === "rendering" || check.group === "code").map((check) => check.name);
 // a model check the model did not answer — its row is errored and `retryable`: the call failed, timed out or was rate
@@ -61,7 +64,7 @@ export interface ItemResult {
 export interface CollectionResultBody {
   validationId: string;
   collectionId: string;
-  /** passed: every item passed · rejected: one or more failed, the rest decided or unsupported · error: an item is undecided and the collection is not rejected. */
+  /** passed: every item passed · rejected: one or more failed, the rest decided or unsupported · error: an item is undecided and the collection is not rejected, or (no items, not retryable) there is no result to give. */
   verdict: "passed" | "rejected" | "error";
   /** error only: nothing failed and every undecided item is one the validator cannot judge. */
   reason?: "unsupported";
@@ -200,6 +203,11 @@ export function collectionResult(request: ValidationRequest, items: ItemResult[]
   return items.some((item) => item.passed === false) ? { ...base, verdict: "rejected" } : { ...base, verdict: "error", reason: "unsupported", retryable: false };
 }
 
+/** No verdict and no point in sending the collection again: the Builder hands it to a person. */
+function finalError({ validationId, collectionId }: Pick<ValidationRequest, "validationId" | "collectionId">): CollectionResultBody {
+  return { validationId, collectionId, rulesVersion: manifest.version, items: [], verdict: "error", retryable: false };
+}
+
 export function createReviewJob(components: ReviewJobComponents) {
   const { logs, queue, builder, renderer, reviewer, slack } = components;
   const retryDelaysMs = components.visualRetryDelaysMs ?? VISUAL_RETRY_DELAYS_MS;
@@ -273,6 +281,30 @@ export function createReviewJob(components: ReviewJobComponents) {
     }
   }
 
+  /** Posts a final error, so the collection doesn't wait in review for a result. A body the Builder refuses is dropped: every redelivery would post the same one. */
+  async function postFinalError(request: Pick<ValidationRequest, "validationId" | "collectionId">): Promise<"delete" | "retry"> {
+    try {
+      await builder.postResult(request.collectionId, finalError(request));
+      return "delete";
+    } catch (error) {
+      const outcome = isBodyRefused(error) ? "delete" : "retry";
+      log.error("could not post the final error", { validation: request.validationId, collection: request.collectionId, outcome, reason: error instanceof Error ? error.message : String(error) });
+      return outcome;
+    }
+  }
+
+  /** Posts the result; one whose body the Builder refuses is replaced by a final error, which needs no validating again. */
+  async function postResult(request: ValidationRequest, body: CollectionResultBody): Promise<"delete" | "retry"> {
+    try {
+      await builder.postResult(request.collectionId, body);
+      return "delete";
+    } catch (error) {
+      if (!isBodyRefused(error)) throw error;
+      log.error("result refused: posting a final error instead", { validation: request.validationId, collection: request.collectionId, verdict: body.verdict, reason: error.message });
+      return postFinalError(request);
+    }
+  }
+
   /** "delete" once the Builder has the result or the message can never be acted on; "retry" leaves it for SQS to redeliver. */
   async function process(message: QueueMessage): Promise<"delete" | "retry"> {
     const summary = summarizeRequest(message.body);
@@ -286,7 +318,8 @@ export function createReviewJob(components: ReviewJobComponents) {
       // never dropped unseen: the curators are told this collection gets no automatic review, and why
       log.error("request refused: not validated", { ...named, reason: error.message });
       await slack.requestRefused(summary, error.message);
-      return "delete";
+      const { validationId, collectionId } = summary;
+      return validationId && collectionId ? postFinalError({ validationId, collectionId }) : "delete";
     }
     // a collection of many items outlasts one visibility timeout: keep it hidden from other tasks while it is in hand
     const heartbeat = setInterval(() => void queue.extend(message.receiptHandle).catch(() => {}), (queue.visibilityTimeout * 1000) / 3);
@@ -302,11 +335,13 @@ export function createReviewJob(components: ReviewJobComponents) {
       }
       const body = collectionResult(request, items);
       if (run) await slack.collectionFinished(run.message, request, body, Date.now() - started);
-      await builder.postResult(request.collectionId, body);
+      const outcome = await postResult(request, body);
       log.info("collection validated", { validation: request.validationId, collection: request.collectionId, items: items.length, verdict: body.verdict, ms: Date.now() - started });
-      return "delete";
+      return outcome;
     } catch (error) {
-      log.warn("could not post the result: left on the queue to retry", { validation: request.validationId, reason: error instanceof Error ? error.message : String(error) });
+      // a refusal here is a misconfiguration (a wrong secret answers 401), which no redelivery fixes
+      const level = error instanceof CallbackRefused ? "error" : "warn";
+      log[level]("could not post the result: left on the queue to retry", { validation: request.validationId, reason: error instanceof Error ? error.message : String(error) });
       return "retry";
     } finally {
       clearInterval(heartbeat);

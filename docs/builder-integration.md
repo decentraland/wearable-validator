@@ -20,8 +20,9 @@ review" and is sent again, so run the job with the secret there. The Builder hol
 `WEARABLE_VALIDATOR_CALLBACK_SECRET`; without it every callback is answered 401.
 
 The job sleeps between collections: the queue wakes it, it drains the queue and exits. A message is deleted only once
-the callback answers 2xx; when the result cannot be delivered (the callback is unreachable, or it refuses the result:
-see Retries below) the message stays on the queue and the whole collection is validated again (three tries, then a
+the callback answers 2xx, when it names no collection to answer for, or when the callback refuses even the final error's
+body (a 400 or 413: see Retries below); if the callback cannot be reached, or refuses the call itself (any other 4xx,
+such as a 401 or 404), the message stays on the queue and the whole collection is validated again (three tries, then a
 dead-letter queue).
 
 ## 1. The request
@@ -60,7 +61,7 @@ Published on the events topic, one per collection and attempt:
   reply and a "not validated" message go into that thread instead of a thread of their own. It is used only when
   `channel` is the job's own `SLACK_CHANNEL`; another channel, a malformed value, or a thread Slack no longer finds gets
   a message of its own, as without it. It never makes a request invalid.
-- A request that does not match this shape is not retried by the job: it is logged, deleted without a callback, and the curators' channel gets a "not validated" message naming the collection (when the request names one) and the reason. The Builder checks only the item count and the message size before sending (over 50 items or 240 KB it sends nothing and tells the curators), so a request the job refuses for another reason is sent again unchanged by the Builder's sweep (section 3) and refused again.
+- A request that does not match this shape is not retried: it is logged, the curators' channel gets a "not validated" message naming the collection (when the request names one) and the reason, and, when both ids are readable, the callback gets a final error (`verdict: "error"`, `retryable: false`, no items); if that post fails the queue redelivers the message. With an id missing or malformed there is no callback, and the Builder's sweep (section 3) sends the request again. The Builder checks only the item count and the message size before sending: over 50 items or 240 KB it sends nothing and tells the curators.
 
 ## 2. The callback
 
@@ -88,10 +89,11 @@ Published on the events topic, one per collection and attempt:
 
 - `verdict`: `passed` when every item passed; `rejected` when one or more failed and every other item is decided or
   one the validator cannot judge (`passed: null`, `unsupported: true`): the creator fixes the failed items first;
-  `error` when an item is undecided (`passed: null`) and the collection is not rejected.
+  `error` when an item is undecided (`passed: null`) and the collection is not rejected, or when there is no result to give.
 - With `error`: `reason: "unsupported"` and `retryable: false` when nothing failed and every undecided item is one the
-  validator cannot judge — send it to a person. Otherwise `retryable: true`: send the collection again with a new
-  `validationId`.
+  validator cannot judge — send it to a person. `retryable: false` with no `reason` and no `items` when the request was
+  refused or the callback refused the result: send it to a person too. Otherwise `retryable: true`: send the collection
+  again with a new `validationId`.
 - `rulesVersion` is the rules manifest's `version`, not the package's.
 - An item that could not be validated carries `error` with why; the others are still reported.
 - Findings carry `where` (the file, mesh or bone) when the finding points at one, `bodyShape` (`male` / `female`) when
@@ -101,19 +103,20 @@ Published on the events topic, one per collection and attempt:
 - `measured > limit` does not mean the item fails: read `severity`. A `warning` can exceed its `limit`; for example
   a triangle count up to 10% over its budget (`triangles.warningMarginRatio` in the rules) is a warning and the
   item passes. Show it as something to look at, not as a violation.
-- Retries: on a network error, a 5xx, a 408 or a 429 the job posts again with backoff. Any other answer ends the
-  posting, but not the run: the message stays on the queue, so the whole collection is validated again, renders
-  included, until the queue gives up. A 400 or 401 is therefore expensive: answer 204 for every result you can read,
+- Retries: on a network error, a 5xx, a 408 or a 429 the job posts again with backoff. After a 400 or a 413 it posts a
+  final error in the result's place instead of validating the collection again; if that is refused the same way, the
+  message is deleted. Any other answer leaves the message on the queue, so the whole collection is validated again,
+  renders included, until the queue gives up: a 401 or a 404 is expensive. Answer 204 for every result you can read,
   also for one you already have or that is no longer the latest.
-- The Builder's schema requires `validationId`, `collectionId`, `verdict`, `rulesVersion` and `items`; per item
-  `itemId`, `contentHash`, `passed` and `findings`; per finding `rule`, `check`, `severity` and `message`. It takes at
-  most 50 items and 1000 findings per item, in a body of at most 5 MB. Unknown top-level keys are dropped; unknown keys in an
-  item or a finding are kept.
+- The Builder's schema requires `validationId`, `collectionId`, `verdict`, `rulesVersion` and `items`, which can be
+  empty; per item `itemId`, `contentHash`, `passed` and `findings`; per finding `rule`, `check`, `severity` and
+  `message`. It takes at most 50 items and 1000 findings per item, in a body of at most 5 MB. Unknown top-level keys are
+  dropped; unknown keys in an item or a finding are kept.
 - What gets a signed, readable result a 400: a `collectionId` in the body that differs from the one in the path, or a
   field over the schema's bounds. Ids and `rulesVersion` match `^[A-Za-z0-9._:+-]+$` and are at most 64 characters;
   `contentHash`, `rule`, `check` and `reason` at most 256; `where` 1024; `docs` 2048; `message`, `fix` and `error`
-  10000; `visualSummary` 50000. A body over 5 MB gets a 413, which the job also takes as a refusal. A collection that
-  is busy gets a 503, which the job posts again. An unknown or deleted collection gets 204.
+  10000; `visualSummary` 50000. A body over 5 MB gets a 413. A collection that is busy gets a 503, which the job posts
+  again. An unknown or deleted collection gets 204.
 
 ### Authenticating the callback
 
@@ -138,8 +141,8 @@ Compute it over the raw body, before JSON parsing.
 ## 3. What the Builder does with it
 
 How builder-server (`src/Curation/AutoCuration.*`) behaves around the contract, last checked against its `master`
-at `2eca185`. It is the Builder's to change; it is
-written here because it decides what a missing or refused answer costs.
+at `72eb6f9`. It is the Builder's to change; it is written here because it decides what a missing or refused answer
+costs.
 
 - **Two feature flags.** `builder-auto-curation`: the Builder sends requests. `builder-auto-curation-review-flow`: the
   verdicts are stored and act, creators see them, and the limit and the sweep below apply. With only the first, a
@@ -147,8 +150,9 @@ written here because it decides what a missing or refused answer costs.
   and the second does nothing unless the first is on. The callback route answers whatever the flags.
 - **The verdicts.** `passed` never approves: the collection waits for a curator. `rejected` marks the collection as
   rejected by the validator, and the creator sees the findings. `error` with `reason: "unsupported"` hands it to a
-  curator; `error` with `retryable: true` is sent again; any other `error` goes to a curator. The Builder takes
-  `verdict` as sent and does not derive it from the items. A curator's decision made after the run started stands.
+  curator; `error` with `retryable: true` is sent again; any other `error` goes to a curator too, including the final
+  error of a refused request or result. The Builder takes `verdict` as sent and does not derive it from the items. A
+  curator's decision made after the run started stands.
 - **Items edited during the run.** For a `passed` or `rejected` verdict the Builder compares each `contentHash` with
   the item's current one and marks the ones that changed as stale: their findings are not shown, and a pass says the
   collection needs a new review.
