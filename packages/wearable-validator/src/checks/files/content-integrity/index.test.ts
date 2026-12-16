@@ -19,7 +19,7 @@ describe("content-integrity (S-09)", () => {
     const findings = only((await validate({ files, content }, { checks: ["content-integrity"] })).findings, "content-integrity");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
-    assert.match(findings[0].message, /does not match/);
+    assert.match(findings[0].message, /changed after the item was prepared/);
   });
 
   it("errors both directions: declared-but-missing and present-but-undeclared", async () => {
@@ -35,8 +35,8 @@ describe("content-integrity (S-09)", () => {
     const findings = only((await validate({ files, content }, { checks: ["content-integrity"] })).findings, "content-integrity");
     assert.equal(findings.length, 2);
     for (const f of findings) assert.equal(f.severity, "error");
-    assert.ok(findings.some((f) => f.where === "ghost.png" && /missing/.test(f.message)));
-    assert.ok(findings.some((f) => f.where === "stray.png" && /not declared/.test(f.message)));
+    assert.ok(findings.some((f) => f.where === "ghost.png" && /didn't arrive with the upload/.test(f.message)));
+    assert.ok(findings.some((f) => f.where === "stray.png" && /the item doesn't use it/.test(f.message)));
   });
 
   it("passes when every hash matches in both directions", async () => {

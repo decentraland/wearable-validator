@@ -49,7 +49,7 @@ export const textureCount: CheckDefinition = {
       if (textures.size > limit) {
         findings.push(
           finding(meta, "error",
-            `"${model.mainFile}" references ${textures.size} texture images; the limit is ${limit}${ctx.category === "skin" ? " for skins" : ""}. Merge the images into a texture atlas so the model uses at most ${limit}.`,
+            `"${model.mainFile}" uses ${textures.size} texture images and the limit is ${limit}${ctx.category === "skin" ? " for skins" : ""}. Combine them into one image (a texture atlas) so the model uses at most ${limit}.`,
             {
               where: model.mainFile,
               measured: textures.size,

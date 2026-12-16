@@ -114,7 +114,7 @@ describe("triangle-count (M-01)", () => {
       assert.equal(finding?.limit, skin, `hiding ${hides.join(", ") || "nothing"}`);
       assert.match(finding.message, new RegExp(`over the limit of ${skin} for skin;`));
     }
-    assert.doesNotMatch(found(await validate(await wearableZip({ triangles: skin * 1.5 }, { category: "skin", hides: accessories }), { checks: ["triangle-count"] }), "triangle-count")[0].message, /hide more slots/);
+    assert.doesNotMatch(found(await validate(await wearableZip({ triangles: skin * 1.5 }, { category: "skin", hides: accessories }), { checks: ["triangle-count"] }), "triangle-count")[0].message, /hide more categories/);
     // hiding the head never caps a skin at the helmet limit
     const head = await validate(await wearableZip({ triangles: 4500 }, { category: "skin", hides: ["head"] }), { checks: ["triangle-count"] });
     assert.equal(status(head, "triangle-count"), "passed");
@@ -142,7 +142,7 @@ describe("triangle-count (M-01)", () => {
     const findings = found(result, "triangle-count");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "warning");
-    assert.match(findings[0].message, /STRIP/);
+    assert.match(findings[0].message, /triangle strips or fans/);
   });
 
   it("excludes collider nodes from the count", async () => {

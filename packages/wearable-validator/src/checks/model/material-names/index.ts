@@ -56,7 +56,7 @@ export const materialNames: CheckDefinition = {
             if (!lower.includes(pattern.toLowerCase())) continue;
             findings.push(
               finding(meta, "error",
-                `Mesh "${meshName}" in "${model.mainFile}" contains the reserved token "${pattern}", which is reserved for facial-feature wearables. Rename the mesh.`,
+                `The mesh "${meshName}" in "${model.mainFile}" has "${pattern}" in its name. That word is reserved for eyes, eyebrows and mouth, so the engine would treat this mesh as part of the face. Rename the mesh.`,
                 { where: `"${model.mainFile}" › ${meshName}`, data: { pattern } })
             );
           }

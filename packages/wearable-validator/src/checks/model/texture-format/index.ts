@@ -42,7 +42,7 @@ export const textureFormat: CheckDefinition = {
           if (depth !== 8) {
             findings.push(
               finding(meta, "error",
-                `${where} is a ${depth}-bit PNG; textures must use 8 bits per channel. Re-export it as an 8-bit PNG.`,
+                `${where} is a ${depth}-bit PNG, and Decentraland only loads 8-bit images. Export it again as an 8-bit PNG.`,
                 { where, measured: `${depth}-bit`, limit: "8-bit" })
             );
           }
@@ -51,7 +51,7 @@ export const textureFormat: CheckDefinition = {
           if (precision !== undefined && precision !== 8) {
             findings.push(
               finding(meta, "error",
-                `${where} is a ${precision}-bit JPEG; textures must use 8 bits per channel. Re-export it as a standard 8-bit JPEG.`,
+                `${where} is a ${precision}-bit JPEG, and Decentraland only loads 8-bit images. Export it again as a standard JPEG.`,
                 { where, measured: `${precision}-bit`, limit: "8-bit" })
             );
           }
@@ -59,7 +59,7 @@ export const textureFormat: CheckDefinition = {
           const mime = tex.getMimeType() || "an unknown format";
           findings.push(
             finding(meta, "error",
-              `${where} is ${mime} — embedded textures must be PNG or JPEG. Convert the image and re-export the GLB.`,
+              `${where} is a ${mime} image, and textures inside the model have to be PNG or JPEG. Convert the image and export the model again.`,
               { where, measured: mime, limit: "image/png or image/jpeg" })
           );
         }

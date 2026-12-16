@@ -26,7 +26,7 @@ describe("audio (E-08)", () => {
     const result = await validate(zip, { checks: ["audio"] });
     const warnings = of(result, "audio").filter((f) => f.severity === "warning");
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0].message, /duration/);
+    assert.match(warnings[0].message, /length of .* couldn't be read/);
   });
 
   it("passes an emote without audio", async () => {

@@ -11,7 +11,7 @@ describe("bone-weights (M-10)", () => {
     const findings = found(result, "bone-weights");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
-    assert.match(findings[0].message, /sum to 1/);
+    assert.match(findings[0].message, /add up to 1/);
   });
 
   it("errors when a second influence set carries non-zero weights", async () => {
@@ -22,7 +22,7 @@ describe("bone-weights (M-10)", () => {
     const findings = found(result, "bone-weights");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
-    assert.match(findings[0].message, /influences/);
+    assert.match(findings[0].message, /follow more than \d+ bones/);
   });
 
   it("warns on zero-weight vertices with a count", async () => {

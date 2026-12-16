@@ -123,7 +123,7 @@ export const hidesCoverage: CheckDefinition = {
   title: "Hides match the model",
   describe: "an item that hides the head or the hands covers them, and an upper body that reaches the lower legs hides the lower body.",
   explanation: "Hiding a body part removes it from the avatar. An item that hides the head has to be a head (a helmet that encloses it, a full mask): a hat or a top-head item that hides the head leaves the avatar headless. An item that hides the hands has to model both hands: a top or pants that hide the hands leave the arms ending at the wrist. And a long garment has to hide the slot it covers: a dress in the upper body slot that reaches the lower legs without hiding the lower body lets the pants or skirt the player wears poke through it.",
-  fix: "In the Builder, open the item and go to Overrides. Under Base Body, unselect Head or Hands unless the model really replaces them: a head item has to reach from above the head bone down past it towards the neck, and a hands item needs both hands modelled, not one. For a dress, coat or jumpsuit that reaches the lower legs, select Lower body under Wearables (and model the legs it leaves visible), or shorten the garment.",
+  fix: "In the Builder, open the item and go to Overrides. Unselect Head or Hands unless the model really replaces them: a head item has to reach from above the head bone down past it towards the neck, and a hands item needs both hands modelled, not one. For a dress, coat or jumpsuit that reaches the lower legs, select Lower Body (and model the legs it leaves visible), or shorten the garment.",
   details: "For each body shape's model, reads what that version hides (its overrideHides when it has any, otherwise hides, plus replaces, plus the hands the engine hides by default under an upper_body or an item that hides upper_body, unless removesDefaultHiding lists hands; a Builder manifest without removesDefaultHiding gets the Builder's default, which keeps them). Height is measured against the model's own skeleton in bind pose, from the feet (0%) to the head bone (100%; the neck is near 85%). Hiding the head fails unless the model spans hides.headCoverLine: its lowest point at or below it and its highest point above it. Hiding the hands fails unless each hand has at least hides.hand.minVertices vertices, counted two ways and taking the larger: vertices past the wrist (at least hides.hand.pastWrist of the way from the hand bone to the middle knuckle, and within hides.hand.radius of body height of that knuckle), whatever bone moves them, and vertices with more than half of their skin weight on that hand's bones (Avatar_LeftHand / Avatar_RightHand and their fingers). An upper_body whose lowest point is below hides.longUpperBodyLine and that does not hide lower_body warns. Skins are not checked: a skin replaces the whole avatar. A model whose meshes have no head and feet bones to measure against is not measured for height, and a model with no skinned mesh is not measured for hands. A hand whose place cannot be found (the skin leaves out the head, a foot or the hand's middle knuckle, or has no inverse bind matrices) is judged only by its skin weights, and only a pass is reported from them: too few weighted vertices there can be a rigid hand skinned to the forearm.",
   categoryDependent: true,
   appliesTo: (ctx) => {
@@ -157,7 +157,7 @@ export const hidesCoverage: CheckDefinition = {
           ? `its lowest point is at ${share(extent.bottom)} of the height from the feet to the head bone, above the head bone (${share(headCoverLine)})`
           : `its highest point is at ${share(extent.top)} of the height from the feet to the head bone, below the head bone (${share(headCoverLine)})`;
         findings.push(finding(meta, "error",
-          `"${model.mainFile}" hides the head but does not cover it: ${where}. Worn, the avatar has no head. In the Builder, under Overrides → Base Body, unselect Head; keep it only if the model is a whole head that reaches down to the neck.`,
+          `"${model.mainFile}" hides the head but does not cover it: ${where}. Worn, the avatar has no head. In the Builder, under Overrides, unselect Head; keep it only if the model is a whole head that reaches down to the neck.`,
           { where: model.mainFile, measured: `${share(extent.bottom)}–${share(extent.top)}`, limit: `spans ${share(headCoverLine)}`, data: { part: "head", bottom: extent.bottom, top: extent.top } }));
       }
 
@@ -171,19 +171,19 @@ export const hidesCoverage: CheckDefinition = {
           const listed = hides.includes("hands") || replaces.includes("hands");
           const why = listed
             ? "hides the hands"
-            : "is worn with the hands hidden: the engine hides them under an upper body, or an item that hides the upper body, unless the item keeps them (removesDefaultHiding),";
+            : `is worn with the hands hidden (${ctx.item.category === "upper_body" ? "an upper body" : "an item that hides the upper body"} hides them by default)`;
           const remedy = listed
-            ? "In the Builder, under Overrides → Base Body, unselect Hands; keep it only if the model includes both hands, skinned to Avatar_LeftHand / Avatar_RightHand and their finger bones."
-            : "Save the item again in the Builder, which keeps the hands visible under an upper body, or model both hands, skinned to Avatar_LeftHand / Avatar_RightHand and their finger bones.";
+            ? "In the Builder, under Overrides, unselect Hands, or model both hands and attach them to the hand bones."
+            : "Change anything in the item in the Builder and save it, which keeps the hands visible, or model both hands and attach them to the hand bones.";
           findings.push(finding(meta, "error",
-            `"${model.mainFile}" ${why} but models ${what}: vertices at the hands are ${counts}, and each hand needs at least ${hand.minVertices}. Worn, the avatar's ${missing.length === 2 ? "arms end" : `${missing[0]} arm ends`} at the wrist. ${remedy}`,
+            `"${model.mainFile}" ${why} but models ${what}, so the avatar's ${missing.length === 2 ? "arms end" : `${missing[0]} arm ends`} at the wrist. ${remedy} (Vertices at the hands: ${counts}; each hand needs at least ${hand.minVertices}.)`,
             { where: model.mainFile, measured: counts, limit: `≥ ${hand.minVertices} per hand`, data: { part: "hands", left: hands.left ?? "not measured", right: hands.right ?? "not measured", byDefault: !listed } }));
         }
       }
 
       if (ctx.category === "upper_body" && extent && extent.bottom < longUpperBodyLine && !hidden.includes("lower_body")) {
         findings.push(finding(meta, "warning",
-          `"${model.mainFile}" is an upper body that reaches down to ${share(extent.bottom)} of body height (below ${share(longUpperBodyLine)}, the lower legs) and does not hide the lower body, so the pants or skirt worn with it can poke through. If it is a dress, a long coat or a jumpsuit, select Lower body under Overrides → Wearables in the Builder; if it is meant to be worn over pants, check it with the default lower bodies.`,
+          `"${model.mainFile}" is an upper body that reaches down to ${share(extent.bottom)} of body height (below ${share(longUpperBodyLine)}, the lower legs) and does not hide the lower body, so the pants or skirt worn with it can poke through. If it is a dress, a long coat or a jumpsuit, select Lower Body under Overrides in the Builder; if it is meant to be worn over pants, check it with the default lower bodies.`,
           { where: model.mainFile, measured: share(extent.bottom), limit: `≥ ${share(longUpperBodyLine)} without hiding lower_body`, data: { part: "lower_body", bottom: extent.bottom } }));
       }
     }

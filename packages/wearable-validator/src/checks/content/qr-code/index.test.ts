@@ -120,7 +120,7 @@ describe("qr-code (F-04)", () => {
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
     assert.equal(findings[0].where, "thumbnail.png");
-    assert.match(findings[0].message, /can't read/);
+    assert.match(findings[0].message, /couldn't read where it leads/);
   });
 
   it("names the byte count when a code's content isn't text, instead of quoting empty text", async () => {
@@ -194,7 +194,7 @@ describe("qr-code (F-04)", () => {
     const findings = result.findings.filter((f) => f.check === "qr-code");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "warning");
-    assert.match(findings[0].message, /12000×12000 — too large to scan/);
+    assert.match(findings[0].message, /12000×12000, too large to be checked for QR codes/);
     assert.match(findings[0].where ?? "", /bomb/);
   });
 
@@ -211,7 +211,7 @@ describe("qr-code (F-04)", () => {
     const hidden = await validate(await syntheticZip({ thumbnail: pngWithLeadingChunk(pngHeaderBytes(12000, 12000)) }), { checks: ["qr-code"] });
     const [finding] = hidden.findings.filter((f) => f.check === "qr-code");
     assert.equal(finding.severity, "warning");
-    assert.match(finding.message, /12000×12000 — too large to scan/);
+    assert.match(finding.message, /12000×12000, too large to be checked for QR codes/);
 
     const headless = new Uint8Array(40);
     headless.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
@@ -219,7 +219,7 @@ describe("qr-code (F-04)", () => {
     const unreadable = await validate(await syntheticZip({ thumbnail: headless }), { checks: ["qr-code"] });
     const [warning] = unreadable.findings.filter((f) => f.check === "qr-code");
     assert.equal(warning.severity, "warning");
-    assert.match(warning.message, /header that could not be read/);
+    assert.match(warning.message, /can't be opened as an image/);
   });
 
   it("still scans a JPEG with fill bytes after SOI", async () => {
