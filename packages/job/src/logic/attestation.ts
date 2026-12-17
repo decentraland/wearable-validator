@@ -9,6 +9,8 @@ import type { CollectionResultBody } from "./review-job.js";
 import type { ReviewItem } from "./review-request.js";
 
 const ATTESTATION_TTL_MS = 24 * 60 * 60_000;
+// whoever holds a proof, the Builder included, can try secrets against it offline
+const MIN_SECRET_BYTES = 32;
 
 export interface Attestation {
   /** The exact JSON string that was signed: forwarded verbatim, parsed only once the signature is checked. */
@@ -20,6 +22,7 @@ export interface Attestation {
 export async function verdictSigningSecret(config: IConfigComponent): Promise<string | undefined> {
   const secret = await config.getString("VERDICT_SIGNING_SECRET");
   if (secret && secret === (await config.getString("BUILDER_CALLBACK_SECRET"))) throw new Error("VERDICT_SIGNING_SECRET is the same as BUILDER_CALLBACK_SECRET, which the Builder knows: set a different one.");
+  if (secret && Buffer.byteLength(secret) < MIN_SECRET_BYTES) throw new Error(`VERDICT_SIGNING_SECRET is too short to be safe: set one of at least ${MIN_SECRET_BYTES} bytes.`);
   return secret;
 }
 

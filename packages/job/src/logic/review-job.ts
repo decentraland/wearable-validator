@@ -152,7 +152,7 @@ interface Unsigned {
   reason: string;
 }
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)) || "an error without a message";
 
 /** A passed item, with what its signature is decided on. */
 interface JudgedItem {
@@ -327,7 +327,7 @@ export function createReviewJob(components: ReviewJobComponents) {
     // shifted, so that each item's files and views are freed once it is done
     for (let next = judged.shift(); next; next = judged.shift()) {
       const reason = await whyNotCleared(collectionName, next).catch(messageOf);
-      if (reason) return { item: next.item.itemId, reason };
+      if (reason !== undefined) return { item: next.item.itemId, reason };
     }
     return undefined;
   }

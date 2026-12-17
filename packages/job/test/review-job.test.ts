@@ -22,7 +22,7 @@ const FACIAL_TOO_BIG = manifest.textures.facialMaxSize + 1;
 
 const API = "https://builder.example";
 const SECRET = "shh";
-const SIGNING_SECRET = "example-signing-secret";
+const SIGNING_SECRET = "example-signing-secret-not-a-real-one";
 const VALIDATION = "44444444-5555-4666-8777-888888888888";
 const COLLECTION = "99999999-8888-4777-8666-555555555555";
 const NAME = "Example collection";
@@ -211,6 +211,10 @@ describe("itemContentHash", () => {
 });
 
 describe("verdictSigningSecret", () => {
+  it("refuses a secret short enough to guess", async () => {
+    await assert.rejects(readSigningSecret(createConfigComponent({ VERDICT_SIGNING_SECRET: SIGNING_SECRET.slice(0, 31) })), /too short/);
+  });
+
   it("refuses the callback's secret, which the Builder knows", async () => {
     const read = (env: Record<string, string>) => readSigningSecret(createConfigComponent(env));
     await assert.rejects(read({ VERDICT_SIGNING_SECRET: SECRET, BUILDER_CALLBACK_SECRET: SECRET }), /set a different one/);
@@ -628,10 +632,12 @@ describe("the review job", () => {
       assert.equal((await run([emote], [item(emote, ITEMS[0])], undefined, undefined, once)).body.attestation, undefined);
     });
 
-    it("posts an unsigned pass when the listing review throws", async () => {
-      const throwing = flakyReviewer({}, { listing: () => { throw new Error("socket closed"); } });
+    it("posts an unsigned pass when the listing review throws, even without a message", async () => {
       const plain = await run([clean], [item(clean, ITEMS[0])], "");
-      assert.equal((await run([clean], [item(clean, ITEMS[0])], undefined, undefined, throwing)).raw, plain.raw);
+      for (const message of ["socket closed", ""]) {
+        const throwing = flakyReviewer({}, { listing: () => { throw new Error(message); } });
+        assert.equal((await run([clean], [item(clean, ITEMS[0])], undefined, undefined, throwing)).raw, plain.raw);
+      }
     });
 
     it("cuts the listing review on stop() and still posts the unsigned pass", async () => {
