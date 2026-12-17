@@ -135,7 +135,7 @@
     "propMaxMaterials": 2,
     "propMaxTextures": 2,
     "propMaxBones": 62,
-    "propArea": { "widthMeters": 4, "heightMeters": 4, "toleranceMeters": 0.05, "minVisibleMeters": 0.02 },
+    "propArea": { "widthMeters": 4, "heightMeters": 4, "warningMarginMeters": 0.25, "minVisibleMeters": 0.02 },
     "propClipLengthToleranceSeconds": 0.0333333,
     "audioDurationToleranceSeconds": 0.5,
     "rootMotion": {

@@ -4,7 +4,7 @@ import { manifest } from "../../../index.js";
 import { of, runChecks } from "#test/helpers/emote.js";
 import type { SyntheticAnimationOptions } from "#test/helpers/synthetic.js";
 
-const { widthMeters, heightMeters } = manifest.emote.propArea;
+const { widthMeters, heightMeters, warningMarginMeters } = manifest.emote.propArea;
 const avatar: SyntheticAnimationOptions = { name: "Test_Avatar", seconds: 2 };
 const clip = (path: "translation" | "scale", values: number[][], targetNode = "Prop_Bone_0", name = "Test_Prop"): SyntheticAnimationOptions => ({
   name, seconds: 2, targetNode, path, times: values.map((_, i) => (2 * i) / (values.length - 1)), values: values.flat()
@@ -29,6 +29,13 @@ describe("prop-area (E-10)", () => {
   it("errors when a prop goes over the cube", async () => {
     const findings = await run(clip("translation", [[0, 0, 0], [0, heightMeters + 1, 0], [0, 0, 0]]));
     assert.deepEqual(findings.map(({ data, limit }) => [data?.metric, limit]), [["height", heightMeters]]);
+  });
+
+  it("only warns up to the margin past a side or the top", async () => {
+    // the prop reaches 0.5 m to every side of its bone
+    const [side, top] = [widthMeters / 2 - 0.5, heightMeters - 0.5];
+    for (const [past, severity] of [[0, undefined], [warningMarginMeters, "warning"], [warningMarginMeters + 0.01, "error"]] as const)
+      for (const place of [[side + past, 0, 0], [0, top + past, 0]]) assert.equal((await run(clip("translation", [place, place])))[0]?.severity, severity, `${place}`);
   });
 
   it("errors on a prop that never moves, outside for the whole clip", async () => {

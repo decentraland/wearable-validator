@@ -33,7 +33,7 @@
   },
   "prop-area": {
     "file": "src/checks/emote/prop-area/index.ts",
-    "line": 7
+    "line": 8
   },
   "props": {
     "file": "src/checks/emote/props/index.ts",
