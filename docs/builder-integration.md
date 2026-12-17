@@ -188,8 +188,8 @@ collection will not be signed`). It happens when an item has:
   and are not signed until the Builder draws them again.
 - a `thumbnail-honesty` warning (the thumbnail may not show the item) or a `qr-code` one (an image was not scanned).
 - a model that cannot be read.
-- an emote that takes more than `signing.maxMoments` moments to review (below), a prop's clip longer than the avatar's,
-  or a prop whose scale is animated along curves (`CUBICSPLINE`).
+- an emote that takes more than `signing.maxMoments` moments to review (below), an avatar clip with no length (a single
+  pose), a prop's clip longer than the avatar's, or a prop whose scale is animated along curves (`CUBICSPLINE`).
 - a colour texture that is not a readable PNG or JPEG, or any picture wider or taller than `signing.maxImageEdge`: the
   model would get it shrunk. Only an emote's textures can be that large and still pass.
 - texts or pictures the listing review does not clear. No answer, after the usual retries, is not a clearance. It does not

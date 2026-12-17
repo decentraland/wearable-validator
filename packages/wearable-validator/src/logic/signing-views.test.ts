@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { WebIO } from "@gltf-transform/core";
+import { KHRMaterialsSpecular } from "@gltf-transform/extensions";
 import { manifest } from "../manifest/index.js";
 import type { CaptureRequest, Renderer } from "../types.js";
 import { digest } from "./captures.js";
@@ -26,9 +28,10 @@ function recordingRenderer(): Renderer & { asked: CaptureRequest[] } {
     stop: async () => {}
   };
 }
-const views = async (glb: SyntheticOptions, kind: "wearable" | "emote" = "wearable") => {
+const views = async (glb: SyntheticOptions | Uint8Array, kind: "wearable" | "emote" = "wearable") => {
   const renderer = recordingRenderer();
-  const result = await signingViews(await syntheticEntity(await syntheticZip({ kind, glb: await syntheticGlb(glb) }), URN), renderer, []);
+  const bytes = glb instanceof Uint8Array ? glb : await syntheticGlb(glb);
+  const result = await signingViews(await syntheticEntity(await syntheticZip({ kind, glb: bytes }), URN), renderer, []);
   return { result, asked: renderer.asked };
 };
 
@@ -132,6 +135,15 @@ describe("signingViews", () => {
     assert.ok(typeof result !== "string");
     assert.deepEqual(result.textures.map(({ id }) => id), ["texture-1", "texture-2"]);
     assert.ok(result.textures.every(({ bytes }) => !Buffer.from(bytes).includes("iCCP")));
+  });
+
+  it("shows a normal map that a material extension also uses, as it may be its colour", async () => {
+    const model = await doc({ textureImages: [{ slot: "normal", size: 32 }] });
+    const material = model.getRoot().listMaterials()[0];
+    const specular = model.createExtension(KHRMaterialsSpecular).createSpecular().setSpecularColorTexture(material.getNormalTexture());
+    material.setExtension("KHR_materials_specular", specular);
+    const { result } = await views(await new WebIO().registerExtensions([KHRMaterialsSpecular]).writeBinary(model));
+    assert.equal(typeof result === "string" ? result : result.textures.length, 1);
   });
 
   it("names a texture that cannot be shown", async () => {

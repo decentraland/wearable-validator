@@ -2,6 +2,7 @@
  * What a listing review has to see before a verdict is signed and the recipe does not draw: the sides and moments the
  * checks never look at, and the pictures in the model's textures. Not a check: it adds no finding and changes no verdict.
  */
+import { ExtensionProperty, type Texture } from "@gltf-transform/core";
 import { loadInput } from "../loader.js";
 import { manifest } from "../manifest/index.js";
 import type { CaptureRecord, CaptureRequest, CheckContext, Input, ParsedModel, Renderer, ReviewImage } from "../types.js";
@@ -97,8 +98,9 @@ async function modelTextures(models: ParsedModel[]): Promise<ReviewImage[] | str
     const materials = doc.getRoot().listMaterials();
     const colour = new Set(materials.flatMap((material) => [material.getBaseColorTexture(), material.getEmissiveTexture()]));
     const shading = new Set(materials.flatMap((material) => [material.getNormalTexture(), material.getMetallicRoughnessTexture(), material.getOcclusionTexture()]));
-    // one that only a material extension uses may be a colour too
-    for (const texture of doc.getRoot().listTextures().filter((used) => colour.has(used) || !shading.has(used))) {
+    // one that a material extension uses may be a colour too, even if another material shades with it
+    const extended = (texture: Texture) => texture.listParents().some((parent) => parent instanceof ExtensionProperty);
+    for (const texture of doc.getRoot().listTextures().filter((used) => colour.has(used) || !shading.has(used) || extended(used))) {
       const bytes = texture.getImage();
       const jpeg = bytes && isJpegBytes(bytes);
       const plain = jpeg ? jpegWithoutMetadata(bytes) : bytes && boundedPng(bytes, manifest.images.maxDecodePixels);
