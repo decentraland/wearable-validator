@@ -73,21 +73,21 @@ export const boneWeights: CheckDefinition = {
       if (stats.nonNormalized > 0) {
         findings.push(
           finding(meta, "error",
-            `"${model.mainFile}": ${stats.nonNormalized} vertices have skin weights that don't sum to 1 (largest deviation ${round4(stats.maxDeviation)}, allowed ±${epsilon}). Normalize weights before export (in Blender: Weights → Normalize All).`,
+            `"${model.mainFile}": ${stats.nonNormalized} vertices aren't fully attached to the skeleton (their weights don't add up to 1; largest deviation ${round4(stats.maxDeviation)}, allowed ±${epsilon}), so parts of the item will stretch or lag behind when the avatar moves. In Blender, in Weight Paint mode: Weights → Normalize All, then export again.`,
             { where: model.mainFile, measured: round4(stats.maxDeviation), limit: epsilon, data: { vertices: stats.nonNormalized } })
         );
       }
       if (stats.overInfluenced > 0) {
         findings.push(
           finding(meta, "error",
-            `"${model.mainFile}": ${stats.overInfluenced} vertices are skinned to more than ${maxInfluences} bones — Decentraland supports at most ${maxInfluences} influences per vertex. Limit influences (in Blender: Weights → Limit Total) and renormalize.`,
+            `"${model.mainFile}": ${stats.overInfluenced} vertices follow more than ${maxInfluences} bones, and Decentraland only uses ${maxInfluences} per vertex, so they will move differently in-world than in your 3D tool. In Blender, in Weight Paint mode: Weights → Limit Total (${maxInfluences}), then Weights → Normalize All, and export again.`,
             { where: model.mainFile, measured: stats.maxInfluences, limit: maxInfluences, data: { vertices: stats.overInfluenced } })
         );
       }
       if (stats.zeroWeight > 0) {
         findings.push(
           finding(meta, "warning",
-            `"${model.mainFile}": ${stats.zeroWeight} vertices have zero skin weight — they will stay frozen in place while the avatar moves. Weight every vertex to a bone.`,
+            `"${model.mainFile}": ${stats.zeroWeight} vertices aren't attached to any bone, so they will stay frozen in place while the avatar moves. Paint weights on them so every vertex follows a bone.`,
             { where: model.mainFile, measured: stats.zeroWeight, data: { vertices: stats.zeroWeight } })
         );
       }

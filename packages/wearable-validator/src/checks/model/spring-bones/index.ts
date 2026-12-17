@@ -53,7 +53,7 @@ export const springBones: CheckDefinition = {
       if (springJoints.length > maxSpringBones) {
         findings.push(
           finding(meta, "warning",
-            `"${model.mainFile}" has ${springJoints.length} spring bones (${listSome(springJoints)}) — the limit is ${maxSpringBones}. Remove or merge spring-bone chains.`,
+            `"${model.mainFile}" has ${springJoints.length} spring bones (${listSome(springJoints)}) and the limit is ${maxSpringBones}. Remove some, or use fewer bones in each chain.`,
             { where: model.mainFile, measured: springJoints.length, limit: maxSpringBones, data: { bones: springJoints } })
         );
       }
@@ -86,7 +86,7 @@ export const springBones: CheckDefinition = {
             if (typeof component === "number" && (component < min || component > max)) {
               findings.push(
                 finding(meta, "error",
-                  `Spring bone "${name}": gravityDir component ${component} is outside the allowed range ${min} to ${max}. Adjust it in the item's spring-bone settings.`,
+                  `Spring bone "${name}": the gravity direction has a value (${component}) outside the allowed range, ${min} to ${max}. Change it in the item's spring bone settings.`,
                   { where: name, measured: component, limit: `${min}–${max}`, data: { bone: name, field: "gravityDir" } })
               );
               break;

@@ -12,7 +12,7 @@ export const staticMesh: CheckDefinition = {
   describe: "Wearable GLBs contain no animation clips and no morph targets/shape keys.",
   explanation: "Wearable models shouldn't contain animations or shape keys — the engine ignores them on wearables, so they only add file size.",
   fix: "Delete leftover animations and shape keys before exporting a wearable (in Blender: remove actions in the Dope Sheet and shape keys in Object Data) — they're ignored in-world and only add file size.",
-  details: "Wearable GLBs must carry no animation clips and no morph targets — both are errors.",
+  details: "Looks for animation clips and morph targets (shape keys) in a wearable's GLB. The engine ignores both on wearables, so each one is a warning.",
   appliesTo: wearableGeometryOnly,
   measure: (ctx) => {
     let clips = 0;
@@ -32,7 +32,7 @@ export const staticMesh: CheckDefinition = {
       if (clips.length > 0) {
         findings.push(
           finding(meta, "warning",
-            `"${model.mainFile}" contains ${clips.length} animation clip${clips.length > 1 ? "s" : ""} (${listSome(clips)}) — the engine ignores animations on wearables, so this is dead weight. Remove them before export to shrink the file.`,
+            `"${model.mainFile}" has ${clips.length} animation${clips.length > 1 ? "s" : ""} (${listSome(clips)}). Wearables can't play animations, so they only make the file bigger. Delete them before you export.`,
             { where: model.mainFile, measured: clips.length, limit: 0, data: { clips } })
         );
       }
@@ -43,7 +43,7 @@ export const staticMesh: CheckDefinition = {
       if (morphMeshes.length > 0) {
         findings.push(
           finding(meta, "warning",
-            `"${model.mainFile}" contains morph targets (shape keys) on: ${listSome(morphMeshes)} — the engine ignores them on wearables, so they only add file size. Apply or delete shape keys before export.`,
+            `"${model.mainFile}" has shape keys on: ${listSome(morphMeshes)}. Wearables can't use shape keys, so they only make the file bigger. Apply or delete them before you export.`,
             { where: model.mainFile, measured: morphMeshes.length, limit: 0, data: { meshes: morphMeshes } })
         );
       }

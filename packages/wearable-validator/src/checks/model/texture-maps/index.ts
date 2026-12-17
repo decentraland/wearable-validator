@@ -42,7 +42,7 @@ export const textureMaps: CheckDefinition = {
           if (!get(mat)) continue;
           findings.push(
             finding(meta, "warning",
-              `Material "${mat.getName()}" in "${model.mainFile}" uses a ${label} — Decentraland's avatar shader only supports base color, emissive and alpha, so it will not show in-world and only adds to the file size. Bake the detail into the base color texture and remove the ${label}.`,
+              `Material "${mat.getName()}" in "${model.mainFile}" uses a ${label}. Avatars in Decentraland only show base color, emission and transparency, so the ${label} won't be visible in-world and only makes the file bigger. Bake its detail into the base color texture and remove it.`,
               { where: `"${model.mainFile}" › ${mat.getName()}`, data: { map: prop } })
           );
         }

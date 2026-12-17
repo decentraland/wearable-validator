@@ -23,13 +23,13 @@ export const contentIntegrity: CheckDefinition = {
     for (const [file, hash] of declared) {
       const bytes = ctx.files.get(file);
       if (!bytes) {
-        findings.push(finding(meta, "error", `"${file}" is declared in the content list but the file is missing from the upload.`, { where: file }));
+        findings.push(finding(meta, "error", `"${file}" is part of the item, but the file didn't arrive with the upload. Save the item again in the Builder and publish again.`, { where: file }));
         continue;
       }
       const computed = await contentHash(bytes, hash.startsWith("Qm") ? 0 : 1);
       if (computed !== hash) {
         findings.push(
-          finding(meta, "error", `"${file}" does not match its declared hash — the file changed after the content list was built. Rebuild the deployment.`, {
+          finding(meta, "error", `"${file}" changed after the item was prepared for publishing, so it isn't the file that was declared. Save the item again in the Builder and publish again.`, {
             where: file,
             measured: computed,
             limit: hash
@@ -39,7 +39,7 @@ export const contentIntegrity: CheckDefinition = {
     }
     for (const file of ctx.files.keys()) {
       if (!declared.has(file)) {
-        findings.push(finding(meta, "error", `"${file}" is in the upload but not declared in the content list — declare it or remove it.`, { where: file }));
+        findings.push(finding(meta, "error", `"${file}" was uploaded, but the item doesn't use it. Remove the file, or save the item again in the Builder so it is included.`, { where: file }));
       }
     }
     return findings;

@@ -94,7 +94,7 @@ export const audio: CheckDefinition = {
       }
       if (seconds === undefined || !Number.isFinite(seconds)) {
         findings.push(
-          finding(meta, "warning", `Couldn't read the duration of "${file.path}" — make sure it's a valid ${file.ext} file so the audio can be checked against the animation length.`, {
+          finding(meta, "warning", `The length of "${file.path}" couldn't be read, so it wasn't compared with the animation. Check that it is a valid ${file.ext} file and that it plays.`, {
             where: file.path
           })
         );

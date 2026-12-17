@@ -25,13 +25,13 @@ function dimensionFindings(where: string, dims: { width: number; height: number 
   if (dims.width !== dims.height) {
     findings.push(
       finding(meta, "error",
-        `${where} is ${measured} — textures must be square. Re-export it with equal width and height.`,
+        `${where} is ${measured}, and textures have to be square. Export it with the same width and height.`,
         { where, measured })
     );
   } else if (!isPowerOfTwo(dims.width)) {
     findings.push(
       finding(meta, "warning",
-        `${where} is ${measured}, which is not a power of two — GPUs handle sizes like 512×512 or 1024×1024 far better. Resize to the nearest power of two.`,
+        `${where} is ${measured}. Sizes that are a power of two per side, such as 256, 512 or 1024 pixels, load faster and use less memory. Resize it to one of them.`,
         { where, measured })
     );
   }
@@ -85,7 +85,7 @@ export const textureSize: CheckDefinition = {
         if (!pngHasAlpha(bytes)) {
           findings.push(
             finding(meta, "error",
-              `"${path}" has no alpha channel — facial-feature textures must be PNGs with transparency so they can be masked onto the face. Re-export it as RGBA.`,
+              `"${path}" has a solid background. Eyes, eyebrows and mouth need a transparent background to be drawn on the face. Export it as a PNG with transparency.`,
               { where: path })
           );
         }

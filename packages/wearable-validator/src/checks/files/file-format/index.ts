@@ -15,14 +15,14 @@ function facialPngFindings(ctx: CheckContext, path: string): Finding[] {
   const bytes = ctx.files.get(path);
   if (!bytes) return out; // representations (S-04) reports missing files
   if (!path.endsWith(".png") || !isPngBytes(bytes)) {
-    f("error", `"${path}" must be a PNG — facial-feature wearables (${ctx.manifest.facialCategories.join("/")}) are texture-only PNG sets.`);
+    f("error", `"${path}" has to be a PNG. Eyes, eyebrows and mouth are made only of PNG images, without a 3D model.`);
     return out;
   }
   const max = ctx.manifest.textures.facialMaxSize;
   // the header decides before any pixel is decoded: an oversized texture is never inflated
   const header = imageDimensions(bytes);
   if (header && (header.width > max || header.height > max)) {
-    f("error", `"${path}" is ${header.width}×${header.height} — facial-feature textures must be at most ${max}×${max}.`, {
+    f("error", `"${path}" is ${header.width}×${header.height}, and images for eyes, eyebrows and mouth can be at most ${max}×${max}. Resize it.`, {
       measured: `${header.width}×${header.height}`,
       limit: `${max}×${max}`
     });
@@ -30,25 +30,25 @@ function facialPngFindings(ctx: CheckContext, path: string): Finding[] {
   }
   const img = decodePngSafe(bytes);
   if (!img) {
-    f("error", `"${path}" is not a decodable PNG — re-export it as a standard PNG file.`);
+    f("error", `"${path}" can't be opened as a PNG. Export it again as a standard PNG.`);
     return out;
   }
   if (img.width !== img.height) {
-    f("error", `"${path}" is ${img.width}×${img.height} — facial-feature textures must be square.`, { measured: `${img.width}×${img.height}` });
+    f("error", `"${path}" is ${img.width}×${img.height}, and images for eyes, eyebrows and mouth have to be square. Export it with the same width and height.`, { measured: `${img.width}×${img.height}` });
   } else if (!isPowerOfTwo(img.width)) {
     // texture-size gives this warning for textures inside a model, but it does not run on a PNG set (no model to read)
-    f("warning", `"${path}" is ${img.width}×${img.height}, which is not a power of two — GPUs handle sizes like 512×512 or 1024×1024 far better. Resize to the nearest power of two.`, {
+    f("warning", `"${path}" is ${img.width}×${img.height}. Sizes that are a power of two per side, such as 256, 512 or 1024 pixels, load faster and use less memory. Resize it to one of them.`, {
       measured: `${img.width}×${img.height}`
     });
   }
   if (img.width > max || img.height > max) {
-    f("error", `"${path}" is ${img.width}×${img.height} — facial-feature textures must be at most ${max}×${max}.`, {
+    f("error", `"${path}" is ${img.width}×${img.height}, and images for eyes, eyebrows and mouth can be at most ${max}×${max}. Resize it.`, {
       measured: `${img.width}×${img.height}`,
       limit: `${max}×${max}`
     });
   }
   if (img.channels !== 4 && img.channels !== 2) {
-    f("error", `"${path}" has no alpha channel — facial-feature textures need transparency. Export as RGBA PNG.`);
+    f("error", `"${path}" has a solid background. Eyes, eyebrows and mouth need a transparent background to be drawn on the face. Export it as a PNG with transparency.`);
   }
   return out;
 }
@@ -108,7 +108,7 @@ export const fileFormat: CheckDefinition = {
       }
       if (bytes && !isGlb(bytes)) {
         findings.push(
-          finding(meta, "error", `"${path}" is named .glb but its content is not GLB binary — re-export the model as glTF 2.0 binary.`, { where: path })
+          finding(meta, "error", `"${path}" has the .glb extension, but it isn't a GLB file. Renaming a file doesn't convert it: export the model again as glTF Binary (.glb).`, { where: path })
         );
       }
     }

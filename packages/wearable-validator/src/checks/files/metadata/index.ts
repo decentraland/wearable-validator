@@ -46,7 +46,7 @@ export const metadata: CheckDefinition = {
           meta,
           "error",
           ctx.inputKind === "zip"
-            ? "No wearable.json or emote.json found in the zip — export the item from the Builder so its metadata travels with it."
+            ? "The zip has no wearable.json or emote.json, so the item's name, category and rarity are unknown. Download the item from the Builder again, or add that file to the zip."
             : "No metadata provided — pass the entity metadata or include a wearable.json/emote.json in the files."
         )
       );
@@ -73,7 +73,7 @@ export const metadata: CheckDefinition = {
     }
     const category = ctx.itemType === "emote" ? ctx.item.emoteData?.category ?? ctx.item.category : ctx.item.category;
     if (!category) {
-      findings.push(finding(meta, "error", `The ${ctx.itemType} declares no category — set one in the item metadata.`));
+      findings.push(finding(meta, "error", `The ${ctx.itemType} has no category. Choose one in the item's details in the Builder.`));
     }
 
     if (ctx.metadataMode === "entity" && ctx.embeddedManifest) {
@@ -83,7 +83,7 @@ export const metadata: CheckDefinition = {
           finding(
             meta,
             "warning",
-            `The provided metadata and the zip's embedded manifest disagree on: ${fields.join(", ")}. The provided metadata was used; the embedded manifest was ignored.`,
+            `The details entered for the item and the ${ctx.itemType === "emote" ? "emote.json" : "wearable.json"} inside the zip are different in: ${fields.join(", ")}. The details entered for the item were used, and the file inside the zip was ignored. Check that they are the ones you want.`,
             { data: { fields } }
           )
         );

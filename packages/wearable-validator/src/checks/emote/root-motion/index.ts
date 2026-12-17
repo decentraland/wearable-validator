@@ -64,7 +64,7 @@ export const rootMotion: CheckDefinition = {
       }
       if (horizontal > rm.horizontalErrorMeters) {
         findings.push(
-          finding(meta, "error", `The hips get ${round3(horizontal)} m away from the centre of the animation area — emotes must stay within ${rm.horizontalWarnMeters} m of it, and up to ${rm.horizontalErrorMeters} m is accepted with a warning. Reduce the root motion.`, {
+          finding(meta, "error", `The avatar moves ${round3(horizontal)} m away from the centre of the animation area. Emotes should stay within ${rm.horizontalWarnMeters} m of it, and up to ${rm.horizontalErrorMeters} m is accepted with a warning. Move the hips less in the animation.`, {
             where: model.mainFile,
             measured: round3(horizontal),
             limit: rm.horizontalErrorMeters
@@ -81,7 +81,7 @@ export const rootMotion: CheckDefinition = {
       }
       if (vertical > rm.verticalErrorMeters) {
         findings.push(
-          finding(meta, "error", `The hips travel ${round3(vertical)} m vertically — the hard limit is ${rm.verticalErrorMeters} m. Reduce the vertical motion.`, {
+          finding(meta, "error", `The avatar moves ${round3(vertical)} m up or down and the maximum is ${rm.verticalErrorMeters} m. Move the hips less in the animation.`, {
             where: model.mainFile,
             measured: round3(vertical),
             limit: rm.verticalErrorMeters
@@ -89,7 +89,7 @@ export const rootMotion: CheckDefinition = {
         );
       } else if (vertical > rm.verticalWarnMeters) {
         findings.push(
-          finding(meta, "warning", `The hips travel ${round3(vertical)} m vertically — more than ${rm.verticalWarnMeters} m often reads as the avatar leaving the ground. Double-check the motion is intentional.`, {
+          finding(meta, "warning", `The avatar moves ${round3(vertical)} m up or down. More than ${rm.verticalWarnMeters} m usually looks like the avatar leaving the ground: check that it is what you want.`, {
             where: model.mainFile,
             measured: round3(vertical),
             limit: rm.verticalWarnMeters

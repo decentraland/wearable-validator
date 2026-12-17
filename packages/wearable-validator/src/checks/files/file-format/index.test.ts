@@ -45,7 +45,7 @@ describe("file-format (S-01)", () => {
     const findings = only((await validate(zip, { checks: ["file-format"] })).findings, "file-format");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
-    assert.match(findings[0].message, /not GLB binary/);
+    assert.match(findings[0].message, /isn't a GLB file/);
   });
 
   it("errors on facial-feature PNGs one pixel over the limit", async () => {
@@ -75,7 +75,7 @@ describe("file-format (S-01)", () => {
     assert.equal(warnings.length, 2, "one for each PNG of the set");
     for (const w of warnings) {
       assert.equal(w.severity, "warning");
-      assert.match(w.message, /1000×1000, which is not a power of two/);
+      assert.match(w.message, /1000×1000\. Sizes that are a power of two per side, such as 256, 512 or 1024/);
     }
     assert.equal(odd.findings.filter((f) => f.severity === "error").length, 0, "a warning does not stop the item");
     const even = await validate(await facialItem(FACIAL_MAX));
@@ -86,7 +86,7 @@ describe("file-format (S-01)", () => {
     const findings = only((await validate(pngBytes(FACIAL_MAX, FACIAL_MAX / 2), { category: "eyes", checks: ["file-format"] })).findings, "file-format");
     assert.equal(findings.length, 1);
     assert.equal(findings[0].severity, "error");
-    assert.match(findings[0].message, /must be square/);
+    assert.match(findings[0].message, /have to be square/);
   });
 
   it("errors from the header alone on a facial-feature PNG claiming bomb-sized dimensions", async () => {

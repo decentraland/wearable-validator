@@ -82,7 +82,7 @@ describe("render-valid (V-01)", () => {
     assert.equal(result.checks[0].status, "warning");
     assert.equal(result.findings.length, 2, "one per body shape");
     assert.ok(result.findings.every((f) => f.severity === "warning"));
-    assert.match(result.findings[0].message, /draws only 0\.\d+% of the frame/);
+    assert.match(result.findings[0].message, /looks very small when worn on .*: it fills 0\.\d+% of the picture/);
   });
 
   it("fails below renderValid.minSubjectRatio, warns below renderValid.warnSubjectRatio, and names each limit", async () => {
@@ -102,7 +102,7 @@ describe("render-valid (V-01)", () => {
     assert.equal(empty.finding.severity, "error");
     assert.equal(empty.finding.limit, "≥ 0.05%");
     assert.equal(empty.finding.measured, "0.04%", "rounded down: just under the floor never reads as the floor");
-    assert.match(empty.finding.message, /renders as nothing visible on BaseMale: 0\.04% of the frame is drawn, the floor is 0\.05%\./);
+    assert.match(empty.finding.message, /is almost invisible when worn on BaseMale: it fills 0\.04% of the picture, and the minimum is 0\.05%\./);
 
     for (const count of [floor, warn - 1]) {
       const small = await run(count);
@@ -112,7 +112,7 @@ describe("render-valid (V-01)", () => {
       assert.equal(small.finding.limit, "≥ 2.0%");
     }
     const speck = await run(floor);
-    assert.equal(speck.finding.message, `"model.glb" draws only 0.05% of the frame on BaseMale. That is normal for small accessories and thin bands; if the item should look bigger, check its scale against the avatar in your 3D tool.`);
+    assert.equal(speck.finding.message, `"model.glb" looks very small when worn on BaseMale: it fills 0.05% of the picture. That is normal for small accessories; if it should look bigger, check its scale against the avatar in your 3D tool.`);
     assert.equal((await run(warn - 1)).finding.measured, "1.9%");
 
     const enough = await run(warn);
