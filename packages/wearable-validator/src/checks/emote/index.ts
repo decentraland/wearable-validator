@@ -8,5 +8,6 @@ import { clipNames } from "./clip-names/index.js";
 import { props } from "./props/index.js";
 import { audio } from "./audio/index.js";
 import { socialOutcomes } from "./social-outcomes/index.js";
+import { propArea } from "./prop-area/index.js";
 
-export const emoteChecks = [duration, animationClips, boneTargets, loopSeam, rootMotion, clipNames, props, audio, socialOutcomes];
+export const emoteChecks = [duration, animationClips, boneTargets, loopSeam, rootMotion, clipNames, props, audio, socialOutcomes, propArea];

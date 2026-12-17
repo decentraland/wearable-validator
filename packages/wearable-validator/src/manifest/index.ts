@@ -80,6 +80,12 @@ export interface Manifest {
     maxDurationSeconds: number; expectedFps: number; fpsTolerance: number; maxFrames: number;
     maxClipsBasic: number; maxClipsWithProps: number;
     propMaxTriangles: number; propMaxMaterials: number; propMaxTextures: number; propMaxBones: number;
+    /**
+     * The documented 4x4x4 m cube every prop stays in, centred on the avatar and standing on the ground. Curators reject
+     * what leaves it; "Whack A Frog", the docs' own example of staying inside, reaches 2.01 m, hence toleranceMeters. A
+     * part drawn smaller than minVisibleMeters is hidden, and may be anywhere.
+     */
+    propArea: { widthMeters: number; heightMeters: number; toleranceMeters: number; minVisibleMeters: number };
     propClipLengthToleranceSeconds: number; audioDurationToleranceSeconds: number;
     /**
      * The hips' distance from the centre of the animation area: over horizontalWarnMeters (the documented 1 m) warns, over

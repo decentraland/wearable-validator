@@ -70,7 +70,7 @@ Published on the events topic, one per collection and attempt:
   "validationId": "<as received>",
   "collectionId": "<as received>",
   "verdict": "rejected",
-  "rulesVersion": "0.8.9",
+  "rulesVersion": "0.8.10",
   "items": [
     {
       "itemId": "<item uuid>",
@@ -146,7 +146,7 @@ service that does not trust the Builder (the one that approves collections on-ch
   "collectionId": "<as received>",
   "collectionName": "<as received>",
   "verdict": "passed",
-  "rulesVersion": "0.8.9",
+  "rulesVersion": "0.8.10",
   "items": [{ "itemId": "<item uuid>", "contentHash": "<recomputed by the job>" }],
   "expiresAt": 1790086400000
 }
