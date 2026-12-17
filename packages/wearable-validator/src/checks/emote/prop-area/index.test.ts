@@ -1,8 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { manifest } from "../../../index.js";
+import type { Document, Node } from "@gltf-transform/core";
+import { WebIO } from "@gltf-transform/core";
+import { manifest, validate } from "../../../index.js";
+import { parseGlb } from "../../../logic/gltf.js";
 import { of, runChecks } from "#test/helpers/emote.js";
-import type { SyntheticAnimationOptions } from "#test/helpers/synthetic.js";
+import { syntheticGlb, type SyntheticAnimationOptions } from "#test/helpers/synthetic.js";
 
 const { widthMeters, heightMeters, warningMarginMeters } = manifest.emote.propArea;
 const avatar: SyntheticAnimationOptions = { name: "Test_Avatar", seconds: 2 };
@@ -10,6 +13,13 @@ const clip = (path: "translation" | "scale", values: number[][], targetNode = "P
   name, seconds: 2, targetNode, path, times: values.map((_, i) => (2 * i) / (values.length - 1)), values: values.flat()
 });
 const run = async (...animations: SyntheticAnimationOptions[]) => of(await runChecks({ prop: { bones: 1 }, animations: [avatar, ...animations] }, ["prop-area"]), "prop-area");
+/** The same emote after `change`, for what the options cannot describe. */
+const runChanged = async (change: (doc: Document, node: (name: string) => Node) => void, ...animations: SyntheticAnimationOptions[]) => {
+  const { doc } = await parseGlb(await syntheticGlb({ prop: { bones: 1 }, animations: [avatar, ...animations] }));
+  change(doc, (name) => doc.getRoot().listNodes().find((node) => node.getName() === name)!);
+  return of(await validate(await new WebIO().writeBinary(doc), { checks: ["prop-area"], itemType: "emote" }), "prop-area");
+};
+const still = clip("translation", [[0, 0, 0], [0, 0, 0]]);
 
 describe("prop-area (E-10)", () => {
   it("passes a prop that moves inside the cube, past the avatar's own 1 m", async () => {
@@ -49,7 +59,39 @@ describe("prop-area (E-10)", () => {
   });
 
   it("ignores a prop parked outside while its scale hides it", async () => {
-    assert.deepEqual(await run(clip("translation", [[9, 0, 0], [9, 0, 0]]), clip("scale", [[0, 0, 0], [0, 0, 0]], "Prop_Bone_0", "Hide_Prop")), []);
+    const parked = clip("translation", [[9, 0, 0], [9, 0, 0]]);
+    assert.deepEqual(await runChanged((_, node) => node("Prop_Bone_0").setScale([0, 0, 0]), parked), []);
+    assert.equal((await run(parked)).length, 1);
+  });
+
+  it("does not measure what the client hides: copies of the avatar, and an emote with one clip", async () => {
+    for (const name of ["M_Head_BaseMesh", "M_Mask_Eyes", "Ground_Reference"]) {
+      const add = (called: string) => (doc: Document, node: (name: string) => Node) => void doc.getRoot().listScenes()[0].addChild(doc.createNode(called).setMesh(node("prop_node").getMesh()).setTranslation([5, 0, 0]));
+      assert.deepEqual(await runChanged(add(name), still), []);
+      assert.equal((await runChanged(add("Chair"), still)).length, 1);
+    }
+    assert.deepEqual(await runChanged((_, node) => void node("Prop_Bone_0").setTranslation([5, 0, 0])), []);
+  });
+
+  it("measures each clip over the rest pose, not over another clip's", async () => {
+    // the outcome takes the bone 1.4 m away; the start moves only the armature, 1.4 m the same way
+    const outcome = clip("translation", [[1.4, 0, 0], [1.4, 0, 0]], "Prop_Bone_0", "Outcome_Prop");
+    assert.deepEqual(await run(outcome, clip("translation", [[1.4, 0, 0], [1.4, 0, 0]], "Armature_Prop", "Start_Prop")), []);
+  });
+
+  it("rejects props with too many vertices to measure, and survives very deep hierarchies", async () => {
+    const result = await runChecks({ prop: { triangles: manifest.emote.propArea.maxVertices / 3 + 1 }, animations: [avatar, still] }, ["prop-area"]);
+    assert.deepEqual(of(result, "prop-area").map(({ data }) => data?.metric), ["vertices"]);
+    const deep = await runChanged((doc, node) => {
+      let parent = node("Armature_Prop");
+      for (let i = 0; i < 2000; i++) {
+        const child = doc.createNode(`level_${i}`);
+        parent.addChild(child);
+        parent = child;
+      }
+      parent.addChild(doc.createNode("tip").setMesh(node("prop_node").getMesh()).setTranslation([3, 0, 0]));
+    }, still);
+    assert.equal(deep.length, 1);
   });
 
   it("says nothing about an emote without props", async () => {

@@ -1,7 +1,7 @@
 /** Where an emote's props are drawn over its clip: the box every visible prop vertex stays in, frame by frame. */
-import type { Animation, AnimationChannel, Document, Mesh, Node } from "@gltf-transform/core";
+import type { Animation, AnimationChannel, Document, Mesh, Node, Skin } from "@gltf-transform/core";
 import { channelKeys, clipDuration, keyTime, parentNode } from "./animation.js";
-import { colliderNodes, transformPoint } from "./gltf.js";
+import { colliderNodes, multiply, walkDown } from "./gltf.js";
 
 export interface PropBounds {
   min: [number, number, number];
@@ -13,119 +13,166 @@ export interface PropBoundsOptions {
   maxFrames: number;
   /** A part drawn smaller than this is hidden: props are parked anywhere while their scale hides them. */
   minVisibleMeters: number;
+  /** What is measured at most, counted once for every node that draws it. */
+  maxVertices: number;
 }
 
-type Matrix = number[];
+type Matrix = readonly number[];
 
-/** Undefined when the emote draws nothing besides the avatar. Morph targets are not applied. */
-export function propBounds(doc: Document, { framesPerSecond, maxFrames, minVisibleMeters }: PropBoundsOptions): PropBounds | undefined {
-  const inScene = new Set<Node>();
-  for (const scene of doc.getRoot().listScenes()) scene.traverse((node) => inScene.add(node));
-  const colliders = colliderNodes(doc);
-  const drawn = [...inScene].filter((node) => node.getMesh() && !colliders.has(node)).map((node) => drawnMesh(node, node.getMesh()!));
-  if (drawn.length === 0) return undefined;
+/** Copies of the avatar left over from making the emote. The client hides them by these names (EmotePlayer in unity-explorer). */
+const AVATAR_COPY = /_reference|_basemesh$|^m_mask_/i;
 
-  const moving = new Set(drawn.flatMap(({ parts }) => parts.flatMap(({ node }) => withParents(node))));
-  const all = doc.getRoot().listAnimations();
-  const clips = all.filter((clip) => clip.listChannels().some((channel) => moving.has(channel.getTargetNode()!) && channelKeys(channel)?.count));
+/**
+ * Undefined when the emote draws no prop, or how many vertices it draws when they are over maxVertices. Shape keys are
+ * not applied.
+ */
+export function propBounds(doc: Document, { framesPerSecond, maxFrames, minVisibleMeters, maxVertices }: PropBoundsOptions): PropBounds | number | undefined {
+  const clips = doc.getRoot().listAnimations();
+  // with a single clip, the avatar's, the client draws nothing from the file
+  if (clips.length < 2) return undefined;
+  const { nodes, meshes } = drawnNodes(doc);
+  const drawn = drawnMeshes(meshes);
+  const vertices = drawn.reduce((total, { geometry }) => total + geometry.positions.length / 3, 0);
+  if (vertices === 0) return undefined;
+  if (vertices > maxVertices) return vertices;
+
+  const needed = new Set<Node>();
+  for (const { parts } of drawn) for (const { node } of parts) for (let up: Node | null = node; up && !needed.has(up); up = parentNode(up)) needed.add(up);
+  const ordered = nodes.filter((node) => needed.has(node)).map((node) => ({ node, parent: parentNode(node) }));
+
   const min: PropBounds["min"] = [Infinity, Infinity, Infinity];
   const max: PropBounds["max"] = [-Infinity, -Infinity, -Infinity];
-  const poses = clips.length ? clips.flatMap((clip) => {
-    // a social emote plays its clips one at a time; what this one leaves alone may follow the avatar's
-    const channels = channelsByNode([...all.filter((other) => other !== clip), clip]);
-    const seconds = clipDuration(clip);
-    const frames = Math.min(Math.ceil(seconds * framesPerSecond), maxFrames);
-    return Array.from({ length: frames + 1 }, (_, frame) => ({ channels, time: frames ? (seconds * frame) / frames : 0 }));
-  }) : [{ channels: channelsByNode([]), time: 0 }];
-  for (const { channels, time } of poses) {
+  const measure = (channels: Map<Node, Map<string, AnimationChannel>>, time: number) => {
     const worlds = new Map<Node, Matrix>();
-    const worldOf = (node: Node): Matrix => {
-      let world = worlds.get(node);
-      if (!world) {
-        const local = localAt(node, channels.get(node), time);
-        const parent = parentNode(node);
-        world = parent ? multiply(worldOf(parent), local) : local;
-        worlds.set(node, world);
-      }
-      return world;
-    };
-    for (const { parts, vertices } of drawn) {
-      const matrices = parts.map(({ node, bind }) => (bind ? multiply(worldOf(node), bind) : worldOf(node)));
-      const visible = matrices.map((m, part) => Math.max(...[0, 4, 8].map((c) => Math.hypot(m[c], m[c + 1], m[c + 2]))) * parts[part].extent > minVisibleMeters);
-      for (const { position, influences } of vertices) {
-        if (!influences.some(([part]) => visible[part])) continue;
-        const point = [0, 0, 0];
-        for (const [part, weight] of influences) transformPoint(matrices[part], position).forEach((value, axis) => (point[axis] += value * weight));
-        for (let axis = 0; axis < 3; axis++) {
-          if (point[axis] < min[axis]) min[axis] = point[axis];
-          if (point[axis] > max[axis]) max[axis] = point[axis];
+    for (const { node, parent } of ordered) {
+      const local = localAt(node, channels.get(node), time);
+      worlds.set(node, parent ? multiply(worlds.get(parent)!, local) : local);
+    }
+    for (const { parts, geometry } of drawn) {
+      const matrices = parts.map(({ node, bind }) => (bind ? multiply(worlds.get(node)!, bind) : worlds.get(node)!));
+      const visible = matrices.map((m, part) => Math.max(...[0, 4, 8].map((c) => Math.hypot(m[c], m[c + 1], m[c + 2]))) * geometry.extents[part] > minVisibleMeters);
+      const { positions, starts, joints, weights } = geometry;
+      for (let i = 0; i < starts.length - 1; i++) {
+        const [px, py, pz] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
+        let [x, y, z, shown] = [0, 0, 0, false];
+        for (let k = starts[i]; k < starts[i + 1]; k++) {
+          const m = matrices[joints[k]];
+          const weight = weights[k];
+          x += weight * (m[0] * px + m[4] * py + m[8] * pz + m[12]);
+          y += weight * (m[1] * px + m[5] * py + m[9] * pz + m[13]);
+          z += weight * (m[2] * px + m[6] * py + m[10] * pz + m[14]);
+          shown ||= visible[joints[k]];
         }
+        if (!shown) continue;
+        if (x < min[0]) min[0] = x;
+        if (x > max[0]) max[0] = x;
+        if (y < min[1]) min[1] = y;
+        if (y > max[1]) max[1] = y;
+        if (z < min[2]) min[2] = z;
+        if (z > max[2]) max[2] = z;
       }
     }
+  };
+
+  const moving = clips.map((clip) => ({ clip, channels: channelsByNode(clip) })).filter(({ channels }) => [...channels.keys()].some((node) => needed.has(node)));
+  if (moving.length === 0) measure(new Map(), 0);
+  // each clip on its own, over the rest pose: a social emote plays them one at a time, and only one may move the props
+  for (const { clip, channels } of moving) {
+    const seconds = clipDuration(clip);
+    const frames = Math.min(Math.ceil(seconds * framesPerSecond), maxFrames);
+    for (let frame = 0; frame <= frames; frame++) measure(channels, frames ? (seconds * frame) / frames : 0);
   }
   return min[0] === Infinity ? undefined : { min, max };
 }
 
-function withParents(node: Node): Node[] {
-  const parent = parentNode(node);
-  return parent ? [node, ...withParents(parent)] : [node];
+/** Every node, parents first, and the ones whose mesh the client draws. */
+function drawnNodes(doc: Document): { nodes: Node[]; meshes: Node[] } {
+  const colliders = colliderNodes(doc);
+  const inScene = new Set(doc.getRoot().listScenes().flatMap((scene) => scene.listChildren()));
+  const nodes: Node[] = [];
+  walkDown(doc, (node, parent) => {
+    if (parent && inScene.has(parent)) inScene.add(node);
+    nodes.push(node);
+  });
+  return { nodes, meshes: nodes.filter((node) => node.getMesh() && inScene.has(node) && !colliders.has(node) && !AVATAR_COPY.test(node.getName())) };
 }
 
-/** When two clips move the same node, the last one wins. */
-function channelsByNode(clips: Animation[]): Map<Node, Map<string, AnimationChannel>> {
+function channelsByNode(clip: Animation): Map<Node, Map<string, AnimationChannel>> {
   const channels = new Map<Node, Map<string, AnimationChannel>>();
-  for (const channel of clips.flatMap((clip) => clip.listChannels())) {
+  for (const channel of clip.listChannels()) {
     const node = channel.getTargetNode();
     const path = channel.getTargetPath();
     if (!node || !path || !channelKeys(channel)?.count) continue;
-    channels.set(node, (channels.get(node) ?? new Map<string, AnimationChannel>()).set(path, channel));
+    const own = channels.get(node) ?? new Map<string, AnimationChannel>();
+    channels.set(node, own.set(path, channel));
   }
   return channels;
 }
 
-interface Part {
-  node: Node;
-  bind?: Matrix;
-  /** The largest side of the geometry that follows it. */
-  extent: number;
+interface Geometry {
+  positions: Float64Array;
+  /** Where each vertex's joints and weights start; one more entry closes the last. */
+  starts: number[];
+  joints: number[];
+  weights: number[];
+  /** The largest side of what follows each joint. */
+  extents: number[];
 }
 
-interface Vertex {
-  position: [number, number, number];
-  /** Index into the mesh's parts, and the share of the vertex that follows it. */
-  influences: [part: number, weight: number][];
+/** Each mesh with what moves it: its node, or the joints of its skin. */
+function drawnMeshes(nodes: Node[]): { parts: { node: Node; bind?: Matrix }[]; geometry: Geometry }[] {
+  const read = new Map<Mesh, Map<Skin | null, Geometry>>();
+  return nodes.flatMap((node) => {
+    const mesh = node.getMesh()!;
+    const skin = node.getSkin();
+    const bySkin = read.get(mesh) ?? new Map<Skin | null, Geometry>();
+    const known = bySkin.get(skin);
+    // a skin ignores its node's place, so a second node draws the same thing in the same place
+    if (known && skin) return [];
+    const geometry = known ?? geometryOf(mesh, skin);
+    read.set(mesh, bySkin.set(skin, geometry));
+    const inverse = skin?.getInverseBindMatrices();
+    return [{ parts: skin ? skin.listJoints().map((joint, i) => ({ node: joint, bind: inverse?.getElement(i, []) })) : [{ node }], geometry }];
+  });
 }
 
-/** A mesh with what moves it: its node, or the joints of its skin. */
-function drawnMesh(node: Node, mesh: Mesh) {
-  const skin = node.getSkin();
-  const inverse = skin?.getInverseBindMatrices();
-  const parts: Part[] = skin ? skin.listJoints().map((joint, i) => ({ node: joint, bind: inverse?.getElement(i, []), extent: 0 })) : [{ node, extent: 0 }];
-  const vertices: Vertex[] = [];
-  const low = parts.map(() => [Infinity, Infinity, Infinity]);
-  const high = parts.map(() => [-Infinity, -Infinity, -Infinity]);
-  for (const primitive of mesh.listPrimitives()) {
-    const positions = primitive.getAttribute("POSITION");
-    const joints = primitive.getAttribute("JOINTS_0");
-    const weights = primitive.getAttribute("WEIGHTS_0");
-    for (let i = 0; i < (positions?.getCount() ?? 0); i++) {
-      const position = positions!.getElement(i, [0, 0, 0]) as Vertex["position"];
-      let influences: Vertex["influences"] = [[0, 1]];
-      if (skin && joints && weights) {
-        const of = joints.getElement(i, []);
+function geometryOf(mesh: Mesh, skin: Skin | null): Geometry {
+  const jointCount = skin ? skin.listJoints().length : 1;
+  const primitives = mesh.listPrimitives();
+  const positions = new Float64Array(3 * primitives.reduce((total, primitive) => total + (primitive.getAttribute("POSITION")?.getCount() ?? 0), 0));
+  const geometry: Geometry = { positions, starts: [0], joints: [], weights: [], extents: [] };
+  const low = Array.from({ length: jointCount }, () => [Infinity, Infinity, Infinity]);
+  const high = Array.from({ length: jointCount }, () => [-Infinity, -Infinity, -Infinity]);
+  let vertex = 0;
+  for (const primitive of primitives) {
+    const position = primitive.getAttribute("POSITION");
+    const sets = skin ? [0, 1].flatMap((set) => {
+      const joints = primitive.getAttribute(`JOINTS_${set}`);
+      const weights = primitive.getAttribute(`WEIGHTS_${set}`);
+      return joints && weights ? [{ joints, weights }] : [];
+    }) : [];
+    for (let i = 0; i < (position?.getCount() ?? 0); i++, vertex++) {
+      const point = position!.getElement(i, [0, 0, 0]);
+      positions.set(point, vertex * 3);
+      let influences = sets.flatMap(({ joints, weights }): number[][] => {
         const shares = weights.getElement(i, []);
-        const total = shares.reduce((sum, share) => sum + share, 0) || 1;
-        influences = of.flatMap((part, k) => (shares[k] > 0 && parts[part] ? [[part, shares[k] / total] as [number, number]] : []));
+        return joints.getElement(i, []).map((joint, k) => [joint, shares[k]]);
+      }).filter(([joint, share]) => share > 0 && joint < jointCount);
+      if (influences.length === 0) influences = [[0, 1]];
+      const total = influences.reduce((sum, [, share]) => sum + share, 0);
+      for (const [joint, share] of influences) {
+        geometry.joints.push(joint);
+        geometry.weights.push(share / total);
+        for (let axis = 0; axis < 3; axis++) {
+          low[joint][axis] = Math.min(low[joint][axis], point[axis]);
+          high[joint][axis] = Math.max(high[joint][axis], point[axis]);
+        }
       }
-      for (const [part] of influences) position.forEach((value, axis) => {
-        low[part][axis] = Math.min(low[part][axis], value);
-        high[part][axis] = Math.max(high[part][axis], value);
-      });
-      vertices.push({ position, influences });
+      geometry.starts.push(geometry.joints.length);
     }
   }
-  parts.forEach((part, i) => (part.extent = Math.max(0, ...high[i].map((value, axis) => value - low[i][axis]))));
-  return { parts, vertices };
+  geometry.extents = low.map((from, joint) => Math.max(0, ...from.map((value, axis) => high[joint][axis] - value)));
+  return geometry;
 }
 
 function localAt(node: Node, channels: Map<string, AnimationChannel> | undefined, time: number): Matrix {
@@ -176,11 +223,4 @@ function compose([tx, ty, tz]: number[], rotation: number[], [sx, sy, sz]: numbe
     2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
     tx, ty, tz, 1
   ];
-}
-
-function multiply(a: Matrix, b: Matrix): Matrix {
-  const out = new Array<number>(16);
-  for (let column = 0; column < 4; column++)
-    for (let row = 0; row < 4; row++) out[column * 4 + row] = a[row] * b[column * 4] + a[4 + row] * b[column * 4 + 1] + a[8 + row] * b[column * 4 + 2] + a[12 + row] * b[column * 4 + 3];
-  return out;
 }

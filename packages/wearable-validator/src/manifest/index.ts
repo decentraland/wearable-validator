@@ -83,9 +83,10 @@ export interface Manifest {
     /**
      * The documented 4x4x4 m cube every prop stays in, centred on the avatar and standing on the ground. Curators reject
      * what leaves it; up to warningMarginMeters past a side or the top only warns. A part drawn smaller than
-     * minVisibleMeters is hidden, and may be anywhere.
+     * minVisibleMeters is hidden, and may be anywhere. Props with more than maxVertices are rejected unmeasured: the
+     * triangle limit allows 9,000, and the most in 400 approved emotes is 11,760.
      */
-    propArea: { widthMeters: number; heightMeters: number; warningMarginMeters: number; minVisibleMeters: number };
+    propArea: { widthMeters: number; heightMeters: number; warningMarginMeters: number; minVisibleMeters: number; maxVertices: number };
     propClipLengthToleranceSeconds: number; audioDurationToleranceSeconds: number;
     /**
      * The hips' distance from the centre of the animation area: over horizontalWarnMeters (the documented 1 m) warns, over
