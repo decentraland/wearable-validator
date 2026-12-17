@@ -571,12 +571,15 @@ describe("the review job", () => {
       }
     });
 
-    it("signs only once the listing review clears the item's texts and pictures, and tells the Builder nothing about it", async () => {
+    it("signs only once the listing review clears the item's texts and pictures, and tells the Builder only which content it doubted", async () => {
       const items = [item(clean, ITEMS[0])];
       const plain = await run([clean], items, "");
       const curator = () => ({ verdict: "curator", summary: "The description links to a website.", reviewedCaptureIds: [] });
       const partial = () => ({ verdict: "ok", summary: "Fine.", reviewedCaptureIds: ["thumbnail"] });
-      for (const reviewer of [flakyReviewer({}, { listing: curator }), flakyReviewer({}, { listing: partial }), flakyReviewer({}, { listing: () => "ok" }), flakyReviewer({ listing: 99 })]) {
+      const { body } = await run([clean], items, undefined, undefined, flakyReviewer({}, { listing: curator }));
+      assert.deepEqual(body, { ...plain.body, doubtedContentHash: items[0].contentHash });
+      // a review that could not be completed is not a doubt: the same content may be reviewed again
+      for (const reviewer of [flakyReviewer({}, { listing: partial }), flakyReviewer({}, { listing: () => "ok" }), flakyReviewer({ listing: 99 })]) {
         assert.equal((await run([clean], items, undefined, undefined, reviewer)).raw, plain.raw);
       }
       const recovering = flakyReviewer({ listing: 1 });

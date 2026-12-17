@@ -195,6 +195,10 @@ collection will not be signed`). It happens when an item has:
 - texts or pictures the listing review does not clear. No answer, after the usual retries, is not a clearance. It does not
   judge copyright.
 
+When the listing review read an item and asked for a person, the result carries `doubtedContentHash`, that item's
+`contentHash`. The Builder remembers it and leaves that exact content to a curator if it comes again; changed content has
+another hash and is reviewed anew. A review that could not be completed is not a doubt, and the reason stays in the log.
+
 A request without `collectionName` is not signed either, nor one whose renders and model call do not fit in what is left
 of the job's runtime: the result is then posted unsigned.
 
