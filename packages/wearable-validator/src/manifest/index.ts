@@ -65,6 +65,10 @@ export interface Manifest {
     /** …and its outline stays within this share of the image's longer side beyond the image's edges. */
     qrEdgeMarginRatio: number;
   };
+  /** How far, in 0-255 colour levels, image.png may be from the thumbnail drawn over its rarity's background: in any cell of the grid, on average, and in single pixels, of which maxOutlierRatio may be further off. */
+  rarityImage: { gridCells: number; maxCellDifference: number; maxMeanDifference: number; maxPixelDifference: number; maxOutlierRatio: number };
+  /** What is looked at before a passed verdict is signed, on top of the recipe; no check reads it. elevationDegrees is the most the render server tilts an item; the model gets an image over maxImageEdge shrunk, with its small text unreadable. */
+  signing: { momentSpacingSeconds: number; maxMoments: number; minVisibleMeters: number; minMoveMeters: number; wearableAzimuthDegrees: number; elevationDegrees: number; maxImageEdge: number; maxReviewCalls: number; clipLengthToleranceSeconds: number; scanFramesPerSecond: number };
   boundingBox: { width: number; height: number; depth: number };
   text: { nameMax: number; descriptionMax: number; forbiddenChars: string[]; tagsMax: number };
   skeleton: {
@@ -76,6 +80,13 @@ export interface Manifest {
     maxDurationSeconds: number; expectedFps: number; fpsTolerance: number; maxFrames: number;
     maxClipsBasic: number; maxClipsWithProps: number;
     propMaxTriangles: number; propMaxMaterials: number; propMaxTextures: number; propMaxBones: number;
+    /**
+     * The documented 4x4x4 m cube every prop stays in, centred on the avatar and standing on the ground. Curators reject
+     * what leaves it; up to warningMarginMeters past a side or the top only warns. A part drawn smaller than
+     * minVisibleMeters is hidden, and may be anywhere. Props with more than maxVertices are rejected unmeasured: the
+     * triangle limit allows 9,000, and the most in 400 approved emotes is 11,760.
+     */
+    propArea: { widthMeters: number; heightMeters: number; warningMarginMeters: number; minVisibleMeters: number; maxVertices: number };
     propClipLengthToleranceSeconds: number; audioDurationToleranceSeconds: number;
     /**
      * The hips' distance from the centre of the animation area: over horizontalWarnMeters (the documented 1 m) warns, over

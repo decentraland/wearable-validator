@@ -30,6 +30,7 @@ Published on the events topic, one per collection and attempt:
   "metadata": {
     "validationId": "<uuid, new for every attempt>",
     "collectionId": "<collection uuid>",
+    "collectionName": "<the collection's name, as it goes on-chain>",
     "items": [
       {
         "itemId": "<item uuid>",
@@ -45,8 +46,13 @@ Published on the events topic, one per collection and attempt:
 
 - Publish it with the SNS message attributes `type` = `builder` and `subType` = `collection-validation-requested`, as the
   other events on the topic carry theirs: the queue's subscription filters on them.
+- `collectionName` is optional, 1 to 256 characters. Without a usable one the collection is validated as usual, but a
+  `passed` result is not signed: the marketplace shows the name, so it is judged and signed with the items.
 - 1 to 50 items; each lists 1 to 256 files as `path → hash` (the rule book's `fileSize.maxEntries`). Paths are relative and stay inside the item.
-- An emote is told by `metadata.emoteDataADR74`; anything else is a wearable.
+- An emote is told by `metadata.emoteDataADR74`; anything else is a wearable. An item with both `emoteDataADR74` and
+  `data` is checked as one only, so it never passes.
+- `contentHash` is the ADR-32 hash of `metadata` and `contents` (`calculateMultipleHashesADR32` in `@dcl/hashing`), as the
+  Builder keeps it and an approval puts it on-chain. The job recomputes it: an item whose hash differs never passes.
 - Each file is downloaded from `<builder api>/v1/storage/contents/<hash>`, at most 32 MB per item. The Builder's address is the
   job's own configuration, never taken from the request.
 - `slack` is optional: the collection's review thread in the curators' channel. With it, the run's message, every item
@@ -64,7 +70,7 @@ Published on the events topic, one per collection and attempt:
   "validationId": "<as received>",
   "collectionId": "<as received>",
   "verdict": "rejected",
-  "rulesVersion": "0.4.0",
+  "rulesVersion": "0.8.10",
   "items": [
     {
       "itemId": "<item uuid>",
@@ -79,14 +85,20 @@ Published on the events topic, one per collection and attempt:
 }
 ```
 
-- `verdict`: `passed` when every item passed; `rejected` when one or more failed and every other item is decided or
-  one the validator cannot judge (`passed: null`, `unsupported: true`): the creator fixes the failed items first;
+- `verdict`: `passed` when every item passed; `rejected` when one or more failed and every other item is decided, one
+  the validator cannot judge (`passed: null`, `unsupported: true`) or one that cannot pass whatever the checks
+  say (`passed: null`, `error`: its `contentHash` is not the hash of its metadata and files, or it is both an emote and a
+  wearable): the creator fixes the failed items first;
   `error` when an item is undecided (`passed: null`) and the collection is not rejected, or when there is no result to give.
 - With `error`: `reason: "unsupported"` and `retryable: false` when nothing failed and every undecided item is one the
-  validator cannot judge — send it to a person. `retryable: false` with no `reason` and no `items` when the request was
-  refused or the callback refused the result: send it to a person too. Otherwise `retryable: true`: send the collection
-  again with a new `validationId`.
-- An item that could not be validated carries `error` with why; the others are still reported.
+  validator cannot judge — send it to a person. `retryable: false` without a `reason` when nothing failed
+  and every undecided item is one of those or one that cannot pass, with at least one of the latter: also for a
+  person, since sending the same content again ends the same way. `retryable: false` with no `reason` and no `items`
+  when the request was refused or the callback refused the result: send it to a person too. Otherwise `retryable: true`:
+  send the collection again with a new `validationId`.
+- A file whose bytes do not match its hash in `contents` fails its item (`content-integrity`).
+- An item that could not be validated, or that cannot pass, carries `error` with why (the latter also keeps
+  what the checks found); the others are still reported.
 - Findings carry `bodyShape` (`male` / `female`) when they point at one body shape's file, and `measured` / `limit`
   only when they are numbers.
 - `measured > limit` does not mean the item fails: read `severity`. A `warning` can exceed its `limit`; for example
@@ -115,6 +127,106 @@ function isFromValidator(rawBody: string, timestamp: string, header: string, sec
 ```
 
 Compute it over the raw body, before JSON parsing.
+
+### The attestation
+
+With `VERDICT_SIGNING_SECRET` set, a `passed` result whose every part was judged also carries proof of the verdict for a
+service that does not trust the Builder (the one that approves collections on-chain):
+
+```json
+"attestation": { "payload": "{\"version\":1,…}", "signature": "sha256=<hex HMAC-SHA256 of payload>" }
+```
+
+`payload` is the exact string that was signed. Parsed:
+
+```json
+{
+  "version": 1,
+  "validationId": "<as received>",
+  "collectionId": "<as received>",
+  "collectionName": "<as received>",
+  "verdict": "passed",
+  "rulesVersion": "0.8.10",
+  "items": [{ "itemId": "<item uuid>", "contentHash": "<recomputed by the job>" }],
+  "expiresAt": 1790086400000
+}
+```
+
+- The Builder stores and forwards both strings verbatim. It does not hold the secret, so it cannot check or forge them.
+- The service that acts on it checks the signature over `payload` before parsing it, then `expiresAt` (milliseconds since
+  the epoch, 6 hours after signing) and that `verdict` is `passed`, the only one ever signed. It compares
+  `collectionName` with the name on-chain, and each `contentHash` with the item it is about to approve. Only
+  `contentHash` ties the verdict to content, and only the items listed were judged: `itemId` and `collectionId` are the
+  Builder's word.
+- `contentHash` does not cover what the contract itself stores for an item, such as its name, description and category.
+  The approving service writes those from the metadata that hashes to `contentHash`, or checks that they match it.
+- An item missing from `items` blocks the approval: the service refuses when any item it would approve has a hash that is
+  not listed, since the Builder chooses which items to send.
+- A proof stays valid for its 6 hours whatever happens next. Right before approving, the service checks that it belongs
+  to the collection's latest review and that no curator has rejected the collection since.
+- Check the signature in constant time, as the callback's above, and only then parse `payload`:
+
+  ```ts
+  const expected = `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}`;
+  const valid = expected.length === signature.length && timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+  ```
+
+- `rejected` and `error` results never carry it, and neither does a `passed` one with a part nobody judged (below).
+- Deploy order: builder-server first. It drops the result fields it does not know without an error, so until it knows
+  `attestation` every proof would be lost. Set the secret once builder-server stores the field.
+
+#### When a `passed` result is not signed
+
+`contentHash` covers the whole metadata and every file, and a signature approves them with no human. So one item with a
+part nobody judged leaves its collection without `attestation`, and a curator approves it as without signing. The
+verdict and the findings stay the same, and only `doubtedContentHash` (below) may be added; the reason is only in the
+job's log (`a pass of this collection will not be signed`). It happens when an item has:
+
+- a file that is not a representation's `mainFile`, the thumbnail or the rarity image, nor a copy of one (same hash),
+  whether a representation lists it or not. An emote's sound is one: its format and length are checked, but nothing
+  listens to it.
+- code: any `.js` file or `scene.json`. A smart wearable always goes to a curator.
+- `startAnimation`, `outcomes` or `randomizeOutcomes`: a social emote's outcomes and second avatar are not rendered.
+- a metadata field that no check reads; the schema lets unknown ones through.
+- a thumbnail or `image.png` with any PNG chunk besides the pixels, `sRGB`, `bKGD` and `pHYs`. A colour profile or gamma
+  can make a browser show another picture than the one judged. The Builder's own drawings have none.
+- an `image.png` that is not what the Builder draws, the thumbnail over its rarity's background (the limits are
+  `rarityImage` in the rules), or an animated thumbnail or `image.png`. Images drawn before April 2024 have other colours
+  and are not signed until the Builder draws them again.
+- a `thumbnail-honesty` warning (the thumbnail may not show the item) or a `qr-code` one (an image was not scanned).
+- a model that cannot be read.
+- an emote that takes more than `signing.maxMoments` moments to review (below), an avatar clip with no length (a single
+  pose), a prop's clip longer than the avatar's, or a prop whose scale is animated along curves (`CUBICSPLINE`).
+- a colour texture that is not a readable PNG or JPEG, or any picture wider or taller than `signing.maxImageEdge`: the
+  model would get it shrunk. Only an emote's textures can be that large and still pass.
+- texts or pictures the listing review does not clear. No answer, after the usual retries, is not a clearance. It does not
+  judge copyright.
+
+When the listing review read an item and asked for a person, the result carries `doubtedContentHash`, that item's
+`contentHash`. The Builder remembers it and leaves that exact content to a curator if it comes again; changed content has
+another hash and is reviewed anew. A review that could not be completed is not a doubt, and the reason stays in the log.
+The hash covers the item, not the collection name: a doubt about the name alone is remembered only while the item stays
+the same. The model also asks for a person when it cannot make out a text or a picture, so a render that
+came out wrong leaves that content to a curator too: it errs on the safe side.
+
+A request without `collectionName` is not signed either, nor one whose renders and model call do not fit in what is left
+of the job's runtime: the result is then posted unsigned.
+
+The listing review runs after every item is validated, only with the secret set, when the collection passed and nothing
+above applies. It asks the model about each item's name, description, tags and translations with the collection's name,
+its thumbnail and `image.png`, and these pictures, of one body shape when both use the same model:
+
+- the renders the checks used, without the motion pass.
+- a wearable's fourth side (270 degrees), worn and alone, and the item alone tilted 30 degrees to show its top and its
+  bottom. 30 degrees is the most the render server tilts, and it does not tilt a worn item or an emote.
+- an emote at a random moment of every half second of its clip, and at more where a prop appears or moves far, from two
+  opposite sides at a random angle. Its props are judged on these stills, not on the whole clip.
+- the model's textures, except normal, roughness and occlusion maps, without colour profiles (the player ignores them).
+
+That is one model call for most wearables and up to four at once for an emote; an item that needs more than
+`signing.maxReviewCalls` is not signed. The numbers are `signing` in the rules.
+
+Other warnings do not prevent the signature: they are about parts that were judged.
 
 ## Trying it locally
 

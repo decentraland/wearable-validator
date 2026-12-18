@@ -175,7 +175,8 @@ export function worldMatrices(doc: Document): Map<Node, number[]> {
   return worlds;
 }
 
-function walkDown(doc: Document, visit: (node: Node, parent: Node | null) => void): void {
+/** Visits every node, parents before children, without recursion: a file can nest them deeper than the stack. */
+export function walkDown(doc: Document, visit: (node: Node, parent: Node | null) => void): void {
   const nodes = doc.getRoot().listNodes();
   const pending: [Node, Node | null][] = nodes.filter((node) => !node.getParentNode()).map((node) => [node, null]);
   const seen = new Set<Node>();

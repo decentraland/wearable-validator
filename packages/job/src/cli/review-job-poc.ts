@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { CreateQueueCommand, SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
 import { fetchCatalystItem, TESTNET_CATALYST, type CatalystItem } from "@dcl-regenesislabs/wearable-validator";
 import { SIGNATURE_HEADER, signature, TIMESTAMP_HEADER } from "../adapters/builder.js";
+import { itemContentHash } from "../logic/attestation.js";
 import type { CollectionResultBody } from "../logic/review-job.js";
 import { REVIEW_EVENT } from "../logic/review-request.js";
 
@@ -33,7 +34,11 @@ const items: CatalystItem[] = [];
 for (const { urn } of listed.data.slice(0, limit)) items.push(await fetchCatalystItem([urn], { peer: TESTNET_CATALYST }));
 if (items.length === 0) throw new Error(`No published items found for ${contract} on decentraland.zone.`);
 const byHash = new Map(items.flatMap((item) => item.content.map(({ file, hash }) => [hash, item.files.get(file)] as const)));
-const reviewItems = items.map((item, n) => ({ itemId: uuid(n + 1), contentHash: item.id, metadata: item.metadata, contents: Object.fromEntries(item.content.map(({ file, hash }) => [file, hash])) }));
+const reviewItems = await Promise.all(items.map(async (item, n) => {
+  const metadata = item.metadata as Record<string, unknown>;
+  const contents = Object.fromEntries(item.content.map(({ file, hash }) => [file, hash]));
+  return { itemId: uuid(n + 1), contentHash: await itemContentHash({ metadata, contents }), metadata, contents };
+}));
 for (const [n, item] of items.entries()) console.log(`  ${reviewItems[n].itemId}  ${item.name} (${item.files.size} files)`);
 
 step("Starting the stand-in Builder: storage by hash, and the callback");
@@ -81,7 +86,7 @@ for (let attempt = 0; !queueUrl; attempt++) {
 }
 
 step("Publishing the Builder's validation request for the collection, wrapped as SNS delivers it");
-const event = { ...REVIEW_EVENT, key: COLLECTION_ID, timestamp: Date.now(), metadata: { validationId: VALIDATION_ID, collectionId: COLLECTION_ID, items: reviewItems } };
+const event = { ...REVIEW_EVENT, key: COLLECTION_ID, timestamp: Date.now(), metadata: { validationId: VALIDATION_ID, collectionId: COLLECTION_ID, collectionName: "Example collection", items: reviewItems } };
 await sqs.send(new SendMessageCommand({ QueueUrl: queueUrl, MessageBody: JSON.stringify({ Type: "Notification", Message: JSON.stringify(event) }) }));
 
 step("Running the review job (it drains the queue and exits)");

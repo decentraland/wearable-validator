@@ -31,6 +31,10 @@
     "file": "src/checks/emote/loop-seam/index.ts",
     "line": 6
   },
+  "prop-area": {
+    "file": "src/checks/emote/prop-area/index.ts",
+    "line": 8
+  },
   "props": {
     "file": "src/checks/emote/props/index.ts",
     "line": 8

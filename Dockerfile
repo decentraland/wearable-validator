@@ -53,7 +53,7 @@ COPY packages/wearable-validator ./packages/wearable-validator
 COPY packages/job ./packages/job
 
 # 2d. Users. The render server parses creator models, so it runs as its own user and cannot read the job's
-# environment (the model token, the callback secret):
+# environment (the model token, the callback and signing secrets):
 #   validator  runs the job
 #   renderer   runs the render server; the job starts it through a setpriv copy that is setuid renderer
 #   render     group both share: /data/native (item files in, stills out) and /data/mesa (shader cache)

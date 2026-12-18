@@ -222,6 +222,8 @@ function parseResponse(response: AssistantMessage, base: ReviewMetadata, maxInpu
 /** Why the call did not finish, and whether asking again with the same request may get an answer. */
 function unfinished(response: AssistantMessage): { reason: string; retryable: boolean } {
   const message = response.errorMessage ?? "";
+  // first: the sizes it quotes can hold the digits of any status below
+  if (/\b413\b|request_too_large|prompt is too long|image.{0,80}exceed|many-image/i.test(message)) return { reason: `The model refused the request for its size. ${redact(message)}`, retryable: false };
   if (/401|authentication_error|invalid.*token/i.test(message)) return { reason: "The OAuth session was rejected. Sign in again before retrying the review.", retryable: false };
   if (/429|rate_limit/i.test(message)) return { reason: "The OAuth account is rate limited. Wait before retrying the review.", retryable: true };
   if (/404|not_found|model.*not.*available/i.test(message)) return { reason: "The selected model is unavailable to this OAuth account. Configure an available image model.", retryable: false };

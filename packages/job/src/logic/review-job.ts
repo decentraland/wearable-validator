@@ -6,12 +6,14 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import type { ILoggerComponent } from "@well-known-components/interfaces";
-import { fileSizeLimit, fixes, manifest, registry, uniqueBytesTotal, validate, type CaptureRecord, type Finding, type Input, type Result, type Reviewer } from "@dcl-regenesislabs/wearable-validator";
+import { fileSizeLimit, fixes, manifest, registry, signingViews, uniqueBytesTotal, unjudgedParts, validate, type CaptureRecord, type Finding, type Input, type Result, type Reviewer } from "@dcl-regenesislabs/wearable-validator";
 import { CallbackRefused, type IBuilderComponent } from "../adapters/builder.js";
 import type { IRendererComponent } from "../adapters/renderer.js";
 import type { ISlackComponent, ItemSize } from "../adapters/slack.js";
 import type { IWorkQueueComponent, QueueMessage } from "../adapters/work-queue.js";
+import { attest, itemContentHash, type Attestation } from "./attestation.js";
 import { runCodeChecks } from "./code-checks.js";
+import { reviewListing, type ListingOutcome } from "./listing-review.js";
 import { InvalidReviewRequest, parseReviewRequest, summarizeRequest, type ReviewItem, type ValidationRequest } from "./review-request.js";
 
 const CODE_CHECKS_TIMEOUT_MS = 120_000;
@@ -49,14 +51,14 @@ export interface ItemFinding {
 export interface ItemResult {
   itemId: string;
   contentHash: string;
-  /** null: no verdict, with nothing failed — the item could not be validated, a visual check was not answered, or some checks cannot measure this kind of item. */
+  /** null: no verdict, with nothing failed — the item could not be validated, its content hash is not its content's, it is both an emote and a wearable, a visual check was not answered, or some checks cannot measure this kind of item. */
   passed: boolean | null;
   findings: ItemFinding[];
   /** What the model saw, one line per visual check it answered. */
   visualSummary?: string;
   /** Undecided because the validator cannot judge this kind of item, not because something went wrong. */
   unsupported?: boolean;
-  /** Why the item could not be validated. */
+  /** Why the item could not be validated, or why it cannot pass whatever the checks found. */
   error?: string;
 }
 
@@ -64,7 +66,7 @@ export interface ItemResult {
 export interface CollectionResultBody {
   validationId: string;
   collectionId: string;
-  /** passed: every item passed · rejected: one or more failed, the rest decided or unsupported · error: an item is undecided and the collection is not rejected, or (no items, not retryable) there is no result to give. */
+  /** passed: every item passed · rejected: one or more failed, and sending it again would not decide the rest · error: an item is undecided and the collection is not rejected, or (no items, not retryable) there is no result to give. */
   verdict: "passed" | "rejected" | "error";
   /** error only: nothing failed and every undecided item is one the validator cannot judge. */
   reason?: "unsupported";
@@ -72,6 +74,10 @@ export interface CollectionResultBody {
   retryable?: boolean;
   rulesVersion: string;
   items: ItemResult[];
+  /** passed only, with a signing secret and every part of every item judged: proves the verdict to a service that does not trust the Builder. */
+  attestation?: Attestation;
+  /** passed without attestation only: the content hash of an item the listing review left to a person, so that sending it again unchanged is not another try. */
+  doubtedContentHash?: string;
 }
 
 export interface ReviewJobComponents {
@@ -85,6 +91,8 @@ export interface ReviewJobComponents {
   visualRetryDelaysMs?: number[];
   /** Waits `ms`, or less once `signal` aborts (stop() was called). Tests pass one that returns at once. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Signs passed verdicts whose every part was judged; unset, none carries an attestation. */
+  verdictSigningSecret?: string;
 }
 
 export interface DrainOptions {
@@ -150,13 +158,32 @@ function visualVerdict(visual: Result): boolean | null {
 /**
  * The item's size as the catalyst counts it — every file once, thumbnail and rarity image included — against its
  * ceiling, so Slack shows the same total the size check measures even when nothing fails. Not part of the Builder's
- * callback: its schema is strict.
+ * callback: its schema drops fields it does not know.
  */
 export function sizeOf(item: ReviewItem, files: Map<string, Uint8Array>): ItemSize {
   const data = item.metadata.data as { category?: unknown } | undefined;
   const category = typeof data?.category === "string" ? data.category : undefined;
   return { bytes: uniqueBytesTotal(files.values()), limit: fileSizeLimit(item.itemType, category) };
 }
+
+interface Unsigned {
+  item?: string;
+  reason: string;
+  /** The content hash of the item, when the listing review read it and asked for a person. */
+  doubtedContentHash?: string;
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)) || "an error without a message";
+
+/** A passed item, with what its signature is decided on. */
+interface JudgedItem {
+  item: ReviewItem;
+  files: Map<string, Uint8Array>;
+  captures: CaptureRecord[];
+}
+
+/** The entity mode: metadata, the files, and the hash each file was published under, so content integrity is checked too. */
+const entityInput = (item: ReviewItem, files: Map<string, Uint8Array>) => ({ files, metadata: item.metadata, content: Object.entries(item.contents).map(([file, hash]) => ({ file, hash })) }) satisfies Input;
 
 /** The item's thumbnail, as its metadata names it. */
 function thumbnailOf(item: ReviewItem, files: Map<string, Uint8Array>): Uint8Array | undefined {
@@ -211,13 +238,28 @@ export function mergeVisual(first: Result, again: Result): Result {
   };
 }
 
-export function collectionResult(request: ValidationRequest, items: ItemResult[]): CollectionResultBody {
+/** `withheld`: the results of items whose request cannot be vouched for (see `whyWithheld`), which no new attempt can decide. */
+export function collectionResult(request: ValidationRequest, items: ItemResult[], withheld: ReadonlySet<ItemResult> = new Set()): CollectionResultBody {
   const base = { validationId: request.validationId, collectionId: request.collectionId, rulesVersion: manifest.version, items };
   const undecided = items.filter((item) => item.passed === null);
   if (undecided.length === 0) return { ...base, verdict: items.some((item) => item.passed === false) ? "rejected" : "passed" };
-  if (!undecided.every((item) => item.unsupported)) return { ...base, verdict: "error", retryable: true };
-  // a failed item is the creator's to fix before a person looks at the items the validator cannot judge
-  return items.some((item) => item.passed === false) ? { ...base, verdict: "rejected" } : { ...base, verdict: "error", reason: "unsupported", retryable: false };
+  if (!undecided.every((item) => item.unsupported || withheld.has(item))) return { ...base, verdict: "error", retryable: true };
+  // a failed item is the creator's to fix before a person looks at the items the validator cannot decide
+  if (items.some((item) => item.passed === false)) return { ...base, verdict: "rejected" };
+  return { ...base, verdict: "error", ...(undecided.every((item) => item.unsupported) ? { reason: "unsupported" } : {}), retryable: false };
+}
+
+/** Why the item cannot pass whatever the checks say, or undefined: the checks would not have judged all its content hash covers. */
+async function whyWithheld(item: ReviewItem): Promise<string | undefined> {
+  // judged as one kind only, so the other's data and files would pass unseen
+  if ("emoteDataADR74" in item.metadata && "data" in item.metadata) return "The item's metadata describes both an emote (emoteDataADR74) and a wearable (data), and only one of them can be checked. Publish it as one or the other; until then a curator reviews it.";
+  const computed = await itemContentHash(item);
+  return computed === item.contentHash ? undefined : `The item's content hash is ${item.contentHash}, but its metadata and files hash to ${computed}. Save the item again in the Builder to refresh its hash; until then a curator reviews it.`;
+}
+
+/** The result of a withheld item: never a pass, though what failed still fails it. */
+function withoutPass({ unsupported: _, ...result }: ItemResult, error: string): ItemResult {
+  return { ...result, passed: result.passed === false ? false : null, error: result.error ? `${error} ${result.error}` : error };
 }
 
 /** No verdict and no point in sending the collection again: the Builder hands it to a person. */
@@ -226,10 +268,11 @@ function finalError({ validationId, collectionId }: Pick<ValidationRequest, "val
 }
 
 export function createReviewJob(components: ReviewJobComponents) {
-  const { logs, queue, builder, renderer, reviewer, slack } = components;
+  const { logs, queue, builder, renderer, reviewer, slack, verdictSigningSecret } = components;
   const retryDelaysMs = components.visualRetryDelaysMs ?? VISUAL_RETRY_DELAYS_MS;
   const sleep = components.sleep ?? ((ms: number, signal: AbortSignal) => delay(ms, undefined, { signal }).catch(() => {}));
   const log = logs.getLogger("review-job");
+  if (!verdictSigningSecret) log.info("no VERDICT_SIGNING_SECRET: passed verdicts are not signed");
   let stopping = false;
   // stop() aborts it: a wait before a retry ends at once
   const stopped = new AbortController();
@@ -276,26 +319,76 @@ export function createReviewJob(components: ReviewJobComponents) {
   }
 
   /** One item's result, with what Slack shows of it: the thumbnail and the rendered views. */
-  async function validateItem(item: ReviewItem): Promise<{ result: ItemResult; thumbnail?: Uint8Array; captures: CaptureRecord[]; size?: ItemSize }> {
+  async function validateItem(item: ReviewItem): Promise<{ result: ItemResult; thumbnail?: Uint8Array; captures: CaptureRecord[]; size?: ItemSize; files?: Map<string, Uint8Array> }> {
     const started = Date.now();
     let files: Map<string, Uint8Array> | undefined;
     let size: ItemSize | undefined;
     try {
       files = await builder.fetchFiles(item);
       size = sizeOf(item, files);
-      // the entity mode: metadata, the files, and the hash each file was published under, so content integrity is checked too
-      const input: Input = { files, metadata: item.metadata, content: Object.entries(item.contents).map(([file, hash]) => ({ file, hash })) };
+      const input = entityInput(item, files);
       const gate = await runCodeChecks(input, { signal: new AbortController().signal, onProgress: () => {}, timeoutMs: CODE_CHECKS_TIMEOUT_MS });
       // curators look at the views whatever the code checks said, as a standalone run on the site does
       const visual = await renderAndReview(item, input);
       const result = itemResult(item, gate, visual);
       log.info("item validated", { item: item.itemId, passed: String(result.passed), ms: Date.now() - started });
-      return { result, thumbnail: thumbnailOf(item, files), captures: visual.captures, size };
+      return { result, thumbnail: thumbnailOf(item, files), captures: visual.captures, size, files };
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       log.warn("item could not be validated", { item: item.itemId, reason });
       return { result: { itemId: item.itemId, contentHash: item.contentHash, passed: null, findings: [], error: reason }, thumbnail: files && thumbnailOf(item, files), captures: [], size };
     }
+  }
+
+  /**
+   * Why a passed collection must not be signed, or undefined: a signature approves it with no human, so everything it
+   * covers must have been judged. Unlike a finding or a withheld pass, the reason is only logged: a curator approves it.
+   */
+  async function whyUnsigned(collectionName: string, judged: JudgedItem[]): Promise<Unsigned | undefined> {
+    // shifted, so that each item's files and views are freed once it is done
+    for (let next = judged.shift(); next; next = judged.shift()) {
+      const { reason, doubted } = await whyNotCleared(collectionName, next).catch((error: unknown) => ({ reason: messageOf(error), doubted: undefined }));
+      if (reason !== undefined) return { item: next.item.itemId, reason, ...(doubted ? { doubtedContentHash: next.item.contentHash } : {}) };
+    }
+    return undefined;
+  }
+
+  /** What already rules a signature out without rendering or asking the model. */
+  function whyUnsignable(item: ReviewItem, result: ItemResult, files: Map<string, Uint8Array> | undefined): Unsigned | undefined {
+    if (result.passed !== true || !files) return { item: item.itemId, reason: "it did not pass" };
+    try {
+      const unjudged = unjudgedParts(entityInput(item, files), result.findings);
+      return unjudged.length > 0 ? { item: item.itemId, reason: unjudged.join("; ") } : undefined;
+    } catch (error) {
+      return { item: item.itemId, reason: messageOf(error) };
+    }
+  }
+
+  async function whyNotCleared(collectionName: string, { item, files, captures }: JudgedItem): Promise<ListingOutcome> {
+    const late = noRetry(["listing"], 0);
+    if (late) return { reason: late };
+    const drawer = await renderer.forItem(item.itemId);
+    // a hung render server must leave time for the model call; a timer holds at most 2^31 - 1 ms
+    const renderMs = Math.floor(Math.min(Math.max(deadline - Date.now() - manifest.ai.timeoutMs, 0), 2 ** 31 - 1));
+    const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(renderMs)]);
+    const views = await signingViews(entityInput(item, files), drawer, captures, signal)
+      .catch((error: unknown) => {
+        if (signal.aborted) return stopping ? "the job is stopping" : "the renders did not finish in the runtime budget left";
+        throw error;
+      })
+      .finally(() => drawer.stop().catch(() => {}));
+    if (typeof views === "string") return { reason: views };
+    const tooLate = noRetry(["listing"], 0);
+    if (tooLate) return { reason: tooLate };
+    const listing = { collectionName, metadata: item.metadata, thumbnail: thumbnailOf(item, files)!, rarityImage: files.get(String(item.metadata.image))!, ...views };
+    let outcome = await reviewListing(reviewer, listing, stopped.signal);
+    for (const delayMs of retryDelaysMs) {
+      if (!outcome.retryable || noRetry(["listing"], delayMs)) break;
+      await sleep(delayMs, stopped.signal);
+      if (stopping) break;
+      outcome = await reviewListing(reviewer, listing, stopped.signal);
+    }
+    return outcome;
   }
 
   /** Posts a final error, so the collection doesn't wait in review for a result. A body the Builder refuses is dropped: every redelivery would post the same one. */
@@ -345,12 +438,34 @@ export function createReviewJob(components: ReviewJobComponents) {
       // nothing is kept after the job exits: the channel is where a curator sees each item, as it is validated
       const run = await slack.collectionStarted(request);
       const items: ItemResult[] = [];
+      const withheld = new Set<ItemResult>();
+      const judgedItems: JudgedItem[] = [];
+      let unsigned: Unsigned | undefined = request.collectionName ? undefined : { reason: "the request names no collection, and the marketplace shows its name" };
       for (const item of request.items) {
-        const { result, thumbnail, captures, size } = await validateItem(item);
+        const { result: judged, thumbnail, captures, size, files } = await validateItem(item);
+        // a throw here would fail every redelivery the same way, and the Builder would never get a result
+        const reason = await whyWithheld(item).catch((error: unknown) => `The item's content hash could not be recomputed (${messageOf(error)}); a curator reviews it.`);
+        const result = reason ? withoutPass(judged, reason) : judged;
+        if (reason) {
+          withheld.add(result);
+          log.warn("pass withheld", { item: item.itemId, reason });
+        }
         items.push(result);
         if (run) await slack.itemValidated(run.thread, { item, result, thumbnail, captures, size });
+        if (!verdictSigningSecret || unsigned) continue;
+        unsigned = whyUnsignable(item, result, files);
+        // one item is enough to leave the collection unsigned, so nothing is kept for the others
+        if (unsigned) judgedItems.length = 0;
+        else judgedItems.push({ item, files: files!, captures: captures.filter(({ request: view }) => !view.skin) });
       }
-      const body = collectionResult(request, items);
+      const body = collectionResult(request, items, withheld);
+      if (verdictSigningSecret && body.verdict === "passed") {
+        unsigned ??= await whyUnsigned(request.collectionName!, judgedItems);
+        if (unsigned) {
+          log.warn("a pass of this collection will not be signed", { collection: request.collectionId, ...unsigned });
+          if (unsigned.doubtedContentHash) body.doubtedContentHash = unsigned.doubtedContentHash;
+        } else body.attestation = attest(verdictSigningSecret, body, request.collectionName!);
+      }
       if (run) await slack.collectionFinished(run.message, request, body, Date.now() - started);
       const outcome = await postResult(request, body);
       log.info("collection validated", { validation: request.validationId, collection: request.collectionId, items: items.length, verdict: body.verdict, ms: Date.now() - started });

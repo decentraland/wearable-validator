@@ -56,7 +56,8 @@ export async function captureRequest(ctx: CheckContext, fields: Omit<CaptureRequ
   const shape = fields.bodyShape.split(":").pop() ?? fields.bodyShape;
   const pose = fields.pose ? `-${fields.pose}` : "";
   const time = fields.timeFraction === undefined ? "" : `-t${fields.timeFraction}`;
-  const id = `${shape}-${fields.view}${pose}-${String(fields.azimuthDegrees).padStart(3, "0")}${time}`;
+  const elevation = fields.elevationDegrees ? (fields.elevationDegrees > 0 ? "-above" : "-below") : "";
+  const id = `${shape}-${fields.view}${pose}-${String(fields.azimuthDegrees).padStart(3, "0")}${elevation}${time}`;
   const key = await digestJson({ ...fields, scene: { background, skin, wearablePose, wearablePoseFraction } });
   return { id, key, ...fields };
 }
