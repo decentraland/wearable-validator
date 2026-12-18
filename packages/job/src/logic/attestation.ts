@@ -8,7 +8,8 @@ import type { IConfigComponent } from "@well-known-components/interfaces";
 import type { CollectionResultBody } from "./review-job.js";
 import type { ReviewItem } from "./review-request.js";
 
-const ATTESTATION_TTL_MS = 24 * 60 * 60_000;
+// as long as the Builder lets an approval run: an older pass is not acted on
+const ATTESTATION_TTL_MS = 6 * 60 * 60_000;
 // whoever holds a proof, the Builder included, can try secrets against it offline
 const MIN_SECRET_BYTES = 32;
 

@@ -539,8 +539,8 @@ describe("the review job", () => {
       assert.equal(signed, `sha256=${createHmac("sha256", SIGNING_SECRET).update(payload).digest("hex")}`);
       const { expiresAt, ...rest } = JSON.parse(payload) as Record<string, unknown> & { expiresAt: number };
       assert.deepEqual(rest, { version: 1, validationId: VALIDATION, collectionId: COLLECTION, collectionName: NAME, verdict: "passed", rulesVersion: manifest.version, items: items.map(({ itemId, contentHash }) => ({ itemId, contentHash })) });
-      const day = 24 * 60 * 60_000;
-      assert.ok(expiresAt >= from + day && expiresAt <= Date.now() + day);
+      const lifetime = 6 * 60 * 60_000;
+      assert.ok(expiresAt >= from + lifetime && expiresAt <= Date.now() + lifetime);
       assert.ok(!raw.includes(SIGNING_SECRET));
     });
 

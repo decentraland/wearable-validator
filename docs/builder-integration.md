@@ -154,7 +154,7 @@ service that does not trust the Builder (the one that approves collections on-ch
 
 - The Builder stores and forwards both strings verbatim. It does not hold the secret, so it cannot check or forge them.
 - The service that acts on it checks the signature over `payload` before parsing it, then `expiresAt` (milliseconds since
-  the epoch, 24 hours after signing) and that `verdict` is `passed`, the only one ever signed. It compares
+  the epoch, 6 hours after signing) and that `verdict` is `passed`, the only one ever signed. It compares
   `collectionName` with the name on-chain, and each `contentHash` with the item it is about to approve. Only
   `contentHash` ties the verdict to content, and only the items listed were judged: `itemId` and `collectionId` are the
   Builder's word.
@@ -162,7 +162,7 @@ service that does not trust the Builder (the one that approves collections on-ch
   The approving service writes those from the metadata that hashes to `contentHash`, or checks that they match it.
 - An item missing from `items` blocks the approval: the service refuses when any item it would approve has a hash that is
   not listed, since the Builder chooses which items to send.
-- A proof stays valid for its 24 hours whatever happens next. Right before approving, the service checks that it belongs
+- A proof stays valid for its 6 hours whatever happens next. Right before approving, the service checks that it belongs
   to the collection's latest review and that no curator has rejected the collection since.
 - `rejected` and `error` results never carry it, and neither does a `passed` one with a part nobody judged (below).
 - Deploy order: builder-server first. It drops the result fields it does not know without an error, so until it knows
