@@ -104,6 +104,23 @@ export function visualRetryDelays(value: string | undefined): number[] {
   return delays;
 }
 
+const REASON_MAX_LENGTH = 300;
+
+/**
+ * The checks left without an answer, each with why, for the log: its name (marked when asking again would end the same
+ * way), the reason the check gave (the model's own "inconclusive" summary, a refusal, a budget or a provider error) and
+ * the model's stop reason when there was one. Long reasons are cut so one line stays readable.
+ */
+export function unansweredRows(visual: Result): { check: string; reason: string }[] {
+  return visual.checks
+    .filter((row) => row.status === "errored")
+    .map((row) => {
+      const why = (row.skipReason ?? "no reason given").replace(/\s+/g, " ").trim();
+      const stop = row.review?.stopReason ? ` [stop: ${row.review.stopReason}]` : "";
+      return { check: `${row.check}${row.retryable ? "" : " (not retryable)"}`, reason: `${row.check}: ${why.length > REASON_MAX_LENGTH ? `${why.slice(0, REASON_MAX_LENGTH)}…` : why}${stop}` };
+    });
+}
+
 /** The checks worth asking the model again: unanswered, and the library says another try may answer them. */
 const unanswered = (visual: Result): string[] => visual.checks.filter((row) => row.status === "errored" && row.retryable).map((row) => row.check);
 
@@ -250,8 +267,8 @@ export function createReviewJob(components: ReviewJobComponents) {
         if (stopping) break;
         visual = mergeVisual(visual, await validate(input, { checks, services: { renderer: drawer, reviewer }, captures: visual.captures }));
       }
-      const stillUnanswered = visual.checks.filter((row) => row.status === "errored").map((row) => `${row.check}${row.retryable ? "" : " (not retryable)"}`);
-      if (stillUnanswered.length) log.warn("model checks still unanswered", { item: item.itemId, checks: stillUnanswered.join(",") });
+      const stillUnanswered = unansweredRows(visual);
+      if (stillUnanswered.length) log.warn("model checks still unanswered", { item: item.itemId, checks: stillUnanswered.map((row) => row.check).join(","), reasons: stillUnanswered.map((row) => row.reason).join(" | ") });
       return visual;
     } finally {
       await drawer.stop().catch(() => {});
