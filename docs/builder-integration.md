@@ -253,7 +253,7 @@ Other warnings do not prevent the signature: they are about parts that were judg
 ## 3. What the Builder does with it
 
 How builder-server (`src/Curation/AutoCuration.*` and `src/Curation/AutoApproval.*`) behaves around the contract, last
-checked against decentraland/builder-server#896 at `c25fdb4`. It is the Builder's to change; it is written here
+checked against decentraland/builder-server#896 at `dbae849`. It is the Builder's to change; it is written here
 because it decides what a missing or refused answer costs, and what a pass is worth.
 
 - **Three feature flags.** `builder-auto-curation`: the Builder sends requests. `builder-auto-curation-review-flow`:
