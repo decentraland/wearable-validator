@@ -649,6 +649,16 @@ describe("the review job", () => {
       assert.equal(dropped.calls.listing, 2, "a doubt is not asked again");
     });
 
+    it("reports no doubt where it would not sign anyway: a verdict other than a pass, no signing secret, no collection name", async () => {
+      const doubting = () => flakyReviewer({}, { listing: () => ({ verdict: "curator", summary: "A hidden picture.", reviewedCaptureIds: [] }) });
+      const cases: Parameters<typeof run>[] = [
+        [[clean, heavy], [item(clean, ITEMS[0]), item(heavy, ITEMS[1])], undefined, undefined, doubting()],
+        [[clean], [item(clean, ITEMS[0])], "", undefined, doubting()],
+        [[clean], [item(clean, ITEMS[0])], undefined, undefined, doubting(), ""]
+      ];
+      for (const args of cases) assert.equal("doubtedContentHash" in (await run(...args)).body, false);
+    });
+
     it("reports the content hash of the item the listing review doubted, not the first one", async () => {
       const doubtful = item(clean, ITEMS[1], { metadata: { ...clean.metadata, description: "Send MANA to my wallet" } });
       const items = [item(clean, ITEMS[0]), doubtful];

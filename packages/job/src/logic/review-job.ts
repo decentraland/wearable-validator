@@ -153,7 +153,7 @@ interface Unsigned {
   item?: string;
   reason: string;
   /** The content hash of the item, when the listing review read it and asked for a person. */
-  doubted?: string;
+  doubtedContentHash?: string;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)) || "an error without a message";
@@ -331,7 +331,7 @@ export function createReviewJob(components: ReviewJobComponents) {
     // shifted, so that each item's files and views are freed once it is done
     for (let next = judged.shift(); next; next = judged.shift()) {
       const { reason, doubted } = await whyNotCleared(collectionName, next).catch((error: unknown) => ({ reason: messageOf(error), doubted: undefined }));
-      if (reason !== undefined) return { item: next.item.itemId, reason, ...(doubted ? { doubted: next.item.contentHash } : {}) };
+      if (reason !== undefined) return { item: next.item.itemId, reason, ...(doubted ? { doubtedContentHash: next.item.contentHash } : {}) };
     }
     return undefined;
   }
@@ -445,7 +445,7 @@ export function createReviewJob(components: ReviewJobComponents) {
         unsigned ??= await whyUnsigned(request.collectionName!, judgedItems);
         if (unsigned) {
           log.warn("a pass of this collection will not be signed", { collection: request.collectionId, ...unsigned });
-          if (unsigned.doubted) body.doubtedContentHash = unsigned.doubted;
+          if (unsigned.doubtedContentHash) body.doubtedContentHash = unsigned.doubtedContentHash;
         } else body.attestation = attest(verdictSigningSecret, body, request.collectionName!);
       }
       if (run) await slack.collectionFinished(run.message, request, body, Date.now() - started);

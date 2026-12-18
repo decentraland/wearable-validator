@@ -199,7 +199,8 @@ When the listing review read an item and asked for a person, the result carries 
 `contentHash`. The Builder remembers it and leaves that exact content to a curator if it comes again; changed content has
 another hash and is reviewed anew. A review that could not be completed is not a doubt, and the reason stays in the log.
 The hash covers the item, not the collection name: a doubt about the name alone is remembered only while the item stays
-the same.
+the same. The model also asks for a person when it cannot make out a text or a picture, so a render that
+came out wrong leaves that content to a curator too: it errs on the safe side.
 
 A request without `collectionName` is not signed either, nor one whose renders and model call do not fit in what is left
 of the job's runtime: the result is then posted unsigned.
