@@ -29,6 +29,8 @@ export interface ValidationRequest {
   /** New for every attempt: the result carries it back so the Builder matches it to the attempt it sent. */
   validationId: string;
   collectionId: string;
+  /** The name buyers see: judged and signed with the items. Absent from a Builder that does not send it yet. */
+  collectionName?: string;
   items: ReviewItem[];
   slack?: SlackThread;
 }
@@ -50,6 +52,8 @@ const HASH = /^[A-Za-z0-9]{1,128}$/;
 export const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]{8,20}$/;
 const SLACK_TS = /^\d{1,12}\.\d{1,8}$/;
 export const MAX_ITEMS = 50;
+// far above the 32 characters the Builder allows
+const MAX_COLLECTION_NAME = 256;
 // the rule book's own cap on an item's entries; the download size cap bounds the bytes
 const MAX_FILES = manifest.fileSize.maxEntries;
 
@@ -95,6 +99,9 @@ function slackThread(value: unknown): SlackThread | undefined {
   return { channel, threadTs };
 }
 
+/** An unusable name never refuses the request: the collection is only not signed. */
+const collectionName = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" && value.length <= MAX_COLLECTION_NAME ? value : undefined);
+
 /** Never throws: whatever of the collection, the attempt and the item count the message names. */
 export function summarizeRequest(body: string): RequestSummary {
   let event: unknown;
@@ -133,5 +140,6 @@ export function parseReviewRequest(body: string): ValidationRequest {
   if (!Array.isArray(items) || items.length === 0) throw new InvalidReviewRequest("The request has no items.");
   if (items.length > MAX_ITEMS) throw new InvalidReviewRequest(`The request has more than ${MAX_ITEMS} items.`);
   const slack = slackThread(request.slack);
-  return { validationId: field(request, "validationId", UUID), collectionId: field(request, "collectionId", UUID), items: items.map(parseItem), ...(slack ? { slack } : {}) };
+  const name = collectionName(request.collectionName);
+  return { validationId: field(request, "validationId", UUID), collectionId: field(request, "collectionId", UUID), ...(name ? { collectionName: name } : {}), items: items.map(parseItem), ...(slack ? { slack } : {}) };
 }

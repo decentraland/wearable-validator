@@ -17,7 +17,7 @@ happens after they publish in
 
 | | |
 |---|---|
-| `packages/wearable-validator` | the published package: 38 deterministic checks (files · model · emote · content) plus four visual checks (render-valid, thumbnail-honesty, visual-quality, emote-quality) and one code review (smart-wearable-code: a model reads a smart wearable's code), the rules manifest and a CLI. One folder per check under `src/checks/<group>/<name>/`; shared algorithms in `src/logic/`; Node-only adapters in `src/adapters/` (`/native` drives the render server, `/ai` calls the model). The root entry is isomorphic |
+| `packages/wearable-validator` | the published package: 39 deterministic checks (files · model · emote · content) plus four visual checks (render-valid, thumbnail-honesty, visual-quality, emote-quality) and one code review (smart-wearable-code: a model reads a smart wearable's code), the rules manifest and a CLI. One folder per check under `src/checks/<group>/<name>/`; shared algorithms in `src/logic/`; Node-only adapters in `src/adapters/` (`/native` drives the render server, `/ai` calls the model). The root entry is isomorphic |
 | `packages/job` | the validation job (`wearable-validator-job`) and its Docker image (`Dockerfile`): wakes on the queue, validates every item of a collection, posts one result to the Builder and exits |
 | `tools` | the catalyst runner: validate real published items |
 
@@ -63,7 +63,7 @@ twice, after 10 s and 30 s, on the views already rendered (`VISUAL_RETRY_DELAYS_
 `ai.maxRetries`, 0, is the SDK's own retry inside one call and stays off); an inconclusive answer, no model or a
 request over budget is never asked again, and no retry starts once the job is stopping or would outlast its runtime
 budget. One
-result for the collection goes to the Builder's callback, signed (only when `BUILDER_CALLBACK_SECRET` is set), and the job exits once the queue is empty, so it
+result for the collection goes to the Builder's callback, signed (only when `BUILDER_CALLBACK_SECRET` is set; with `VERDICT_SIGNING_SECRET`, a passed one also carries a proof the Builder cannot forge), and the job exits once the queue is empty, so it
 costs nothing between collections. With `SLACK_BOT_TOKEN` and `SLACK_CHANNEL` (a channel name) set, each collection is posted to a channel
 with one thread reply per item (every finding, the model's summary, the pictures): the only record the job leaves. The contract: [docs/builder-integration.md](docs/builder-integration.md). What it
 reads: `packages/job/.env.default`. How the visual checks work: [docs/visual-validation.md](docs/visual-validation.md).

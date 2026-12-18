@@ -76,18 +76,21 @@ describe("createNativeRenderer", () => {
       const requests = [
         ...[0, 90, 180].map((azimuthDegrees) => request(renderer.buildId, { view: "avatar", azimuthDegrees })),
         ...[0, 90].map((azimuthDegrees) => request(renderer.buildId, { bodyShape: FEMALE, view: "avatar", azimuthDegrees, pose: "dab", timeFraction: 0.5, skin: "00ff00" })),
-        request(renderer.buildId, { view: "wearable", azimuthDegrees: 90 })
+        request(renderer.buildId, { view: "wearable", azimuthDegrees: 90 }),
+        request(renderer.buildId, { id: "above", view: "wearable", azimuthDegrees: 0, elevationDegrees: 30 })
       ];
       const records = await renderer.capture(input, requests);
       await renderer.stop();
       assert.deepEqual(records.map((record) => record.request.id).sort(), requests.map((r) => r.id).sort());
       assert.ok(records.every((record) => record.width === SIZE && record.height === SIZE));
       const jobs = (await readFile(log, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
-      assert.equal(jobs.length, 3);
+      assert.equal(jobs.length, 4);
+      assert.deepEqual(jobs.map((job) => job.pitch), [undefined, undefined, undefined, -30]);
       assert.deepEqual(jobs.map((job) => [job.bodyShapes[0], job.view, job.pose, job.yaws, job.times]), [
         ["male", "avatar", manifest.rendering.wearablePose, [0, 90, 180], [manifest.rendering.wearablePoseFraction]],
         ["female", "avatar", "dab", [0, 90], [0.5]],
-        ["male", "wearable", undefined, [90], undefined]
+        ["male", "wearable", undefined, [90], undefined],
+        ["male", "wearable", undefined, [0], undefined]
       ]);
       assert.match(jobs[1].params, /skinColor=00ff00/);
       assert.ok(jobs.every((job) => new URL(job.entity.data.representations[0].contents[0].url).protocol === "file:"));

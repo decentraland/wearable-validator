@@ -6,7 +6,8 @@
   drains the queue and exits, so nothing runs between collections. The contract with the Builder:
   [builder-integration.md](builder-integration.md).
 - **What it reads** — `packages/job/.env.default`: the work queue, the Builder's content and callback URLs, the callback
-  secret and the model token. The content and callback URLs are configuration only, never taken from a request.
+  and verdict signing secrets and the model token. The content and callback URLs are configuration only, never taken
+  from a request.
 - **Renderer** — the native render server: the Unity avatar scene as a Linux x86_64 player that draws on the CPU with
   Mesa, no browser. The image downloads it from the `render-server-1` release of dcl-regenesislabs/wearable-validator
   (sha256-checked) and sets `RENDER_SERVER`, `RENDER_SERVER_BUILD` and `RENDER_SERVER_WORK_DIR`. A 20-view item takes
@@ -14,7 +15,7 @@
 - **Isolation** — creator files are hostile input. The code checks run in a worker thread with a deadline. The render
   server runs as its own Linux user, `renderer` (`packages/job/render-server-user.sh` → `render-server.sh`), gets only the
   variables it needs, and is never handed a model that names a file outside the item; the job runs as `validator`. An
-  exploit in the player reads neither the model token nor the callback secret.
+  exploit in the player reads neither the model token nor the callback and signing secrets.
 - **Slack** — with `SLACK_BOT_TOKEN` and `SLACK_CHANNEL` (a channel name, e.g. `curation-notifications`), one message per collection, edited to its verdict, and one
   thread reply per item with every finding, the model's summary and the pictures; in the collection's review thread when
   the request names one (`docs/builder-integration.md`). The job keeps nothing after it exits,

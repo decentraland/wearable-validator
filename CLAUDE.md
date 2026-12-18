@@ -1,7 +1,7 @@
 # wearable-validator
 
 The Decentraland wearable/emote rule book as code (DAO proposal e2a13c58), and the job that applies it to collections published in the Builder. npm monorepo:
-`packages/wearable-validator` (published package: 38 deterministic checks + 4 visual checks + 1 code review, manifest, CLI) ·
+`packages/wearable-validator` (published package: 39 deterministic checks + 4 visual checks + 1 code review, manifest, CLI) ·
 `packages/job` (the validation job: SQS request → validate every item → signed callback to the Builder; Docker image) ·
 `tools` (catalyst runner; `tools/corpus/` holds downloaded catalyst data, blobs gitignored).
 Boundary: the job imports the library only by package name (`@dcl-regenesislabs/wearable-validator`, `/native`, `/ai`) — never a relative path into its `src/`. Its tests may import the library's fixtures relatively (`../../wearable-validator/test/helpers/...`): those are not a published surface.
@@ -18,7 +18,7 @@ The curators' website and its run server live in the dcl-regenesislabs fork; thi
 
 ## Hard rules
 
-- **Zero crypto.** No contracts, signers, vouchers. ADR-44 signed fetch is request auth only.
+- **Zero crypto.** No contracts, signers, vouchers. ADR-44 signed fetch is request auth only, and the job signs its requests and verdicts with an HMAC; nothing signs on-chain.
 - **UX & DevEx are the product.** Readable API names (`triangle-count`, never `M-01` as API — rule IDs are metadata). Every finding is creator-facing: what's wrong, where, measured vs limit, how to fix. All findings at once — never fail-fast.
 - **Every number lives in `src/manifest/manifest.json`** — code holds only algorithms. Rules changes are governance acts (version = rules version).
   The Blender toolkit (`decentraland/dcl-blender-toolkit`) vendors the published `manifest.json` into its `src/rules/` and reads every limit from it; its CI only warns when the published manifest differs from its copy. `version`, `triangles`, `textures`, `materials`, `emote`, `fileSize` and every key nested under them must not be renamed or moved (adding keys is fine). A manifest change ships to creators only after a release here and `make sync-rules` there: name that in the PR description.

@@ -13,6 +13,7 @@
   "dependencies": {
     "@aws-sdk/client-sqs": "3.1143.0",
     "@dcl-regenesislabs/wearable-validator": "*",
+    "@dcl/hashing": "3.0.4",
     "@earendil-works/pi-ai": "0.84.1",
     "@well-known-components/env-config-provider": "^1.2.0",
     "@well-known-components/interfaces": "^1.5.2",

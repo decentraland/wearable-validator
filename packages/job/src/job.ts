@@ -10,6 +10,7 @@ import { createRendererComponent } from "./adapters/renderer.js";
 import { createReviewer } from "./adapters/reviewer.js";
 import { createSlackComponent } from "./adapters/slack.js";
 import { createWorkQueueComponent } from "./adapters/work-queue.js";
+import { verdictSigningSecret } from "./logic/attestation.js";
 import { createReviewJob, visualRetryDelays } from "./logic/review-job.js";
 
 const config = composeConfigProviders(createConfigComponent(process.env), await createDotEnvConfigComponent({ path: [resolve(import.meta.dirname, "../.env.default")] }));
@@ -22,7 +23,8 @@ const job = createReviewJob({
   renderer: await createRendererComponent({ config, logs }),
   reviewer: await createReviewer({ config, logs }),
   slack: await createSlackComponent({ config, logs }),
-  visualRetryDelaysMs: visualRetryDelays(await config.getString("VISUAL_RETRY_DELAYS_MS"))
+  visualRetryDelaysMs: visualRetryDelays(await config.getString("VISUAL_RETRY_DELAYS_MS")),
+  verdictSigningSecret: await verdictSigningSecret(config)
 });
 // ECS stops a task with SIGTERM: the collection in hand finishes with no more retries, then the task exits and the rest
 // wait for the next one
