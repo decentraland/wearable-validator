@@ -13,7 +13,7 @@ import type { ISlackComponent, ItemSize } from "../adapters/slack.js";
 import type { IWorkQueueComponent, QueueMessage } from "../adapters/work-queue.js";
 import { attest, itemContentHash, type Attestation } from "./attestation.js";
 import { runCodeChecks } from "./code-checks.js";
-import { reviewListing } from "./listing-review.js";
+import { reviewListing, type ListingOutcome } from "./listing-review.js";
 import { InvalidReviewRequest, parseReviewRequest, summarizeRequest, type ReviewItem, type ValidationRequest } from "./review-request.js";
 
 const CODE_CHECKS_TIMEOUT_MS = 120_000;
@@ -76,6 +76,8 @@ export interface CollectionResultBody {
   items: ItemResult[];
   /** passed only, with a signing secret and every part of every item judged: proves the verdict to a service that does not trust the Builder. */
   attestation?: Attestation;
+  /** passed without attestation only: the content hash of an item the listing review left to a person, so that sending it again unchanged is not another try. */
+  doubtedContentHash?: string;
 }
 
 export interface ReviewJobComponents {
@@ -150,6 +152,8 @@ export function sizeOf(item: ReviewItem, files: Map<string, Uint8Array>): ItemSi
 interface Unsigned {
   item?: string;
   reason: string;
+  /** The content hash of the item, when the listing review read it and asked for a person. */
+  doubtedContentHash?: string;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)) || "an error without a message";
@@ -326,8 +330,8 @@ export function createReviewJob(components: ReviewJobComponents) {
   async function whyUnsigned(collectionName: string, judged: JudgedItem[]): Promise<Unsigned | undefined> {
     // shifted, so that each item's files and views are freed once it is done
     for (let next = judged.shift(); next; next = judged.shift()) {
-      const reason = await whyNotCleared(collectionName, next).catch(messageOf);
-      if (reason !== undefined) return { item: next.item.itemId, reason };
+      const { reason, doubted } = await whyNotCleared(collectionName, next).catch((error: unknown) => ({ reason: messageOf(error), doubted: undefined }));
+      if (reason !== undefined) return { item: next.item.itemId, reason, ...(doubted ? { doubtedContentHash: next.item.contentHash } : {}) };
     }
     return undefined;
   }
@@ -343,9 +347,9 @@ export function createReviewJob(components: ReviewJobComponents) {
     }
   }
 
-  async function whyNotCleared(collectionName: string, { item, files, captures }: JudgedItem): Promise<string | undefined> {
+  async function whyNotCleared(collectionName: string, { item, files, captures }: JudgedItem): Promise<ListingOutcome> {
     const late = noRetry(["listing"], 0);
-    if (late) return late;
+    if (late) return { reason: late };
     const drawer = await renderer.forItem(item.itemId);
     // a hung render server must leave time for the model call; a timer holds at most 2^31 - 1 ms
     const renderMs = Math.floor(Math.min(Math.max(deadline - Date.now() - manifest.ai.timeoutMs, 0), 2 ** 31 - 1));
@@ -356,9 +360,9 @@ export function createReviewJob(components: ReviewJobComponents) {
         throw error;
       })
       .finally(() => drawer.stop().catch(() => {}));
-    if (typeof views === "string") return views;
+    if (typeof views === "string") return { reason: views };
     const tooLate = noRetry(["listing"], 0);
-    if (tooLate) return tooLate;
+    if (tooLate) return { reason: tooLate };
     const listing = { collectionName, metadata: item.metadata, thumbnail: thumbnailOf(item, files)!, rarityImage: files.get(String(item.metadata.image))!, ...views };
     let outcome = await reviewListing(reviewer, listing, stopped.signal);
     for (const delayMs of retryDelaysMs) {
@@ -367,7 +371,7 @@ export function createReviewJob(components: ReviewJobComponents) {
       if (stopping) break;
       outcome = await reviewListing(reviewer, listing, stopped.signal);
     }
-    return outcome.reason;
+    return outcome;
   }
 
   /** Posts a final error, so the collection doesn't wait in review for a result. A body the Builder refuses is dropped: every redelivery would post the same one. */
@@ -439,8 +443,10 @@ export function createReviewJob(components: ReviewJobComponents) {
       const body = collectionResult(request, items, withheld);
       if (verdictSigningSecret && body.verdict === "passed") {
         unsigned ??= await whyUnsigned(request.collectionName!, judgedItems);
-        if (unsigned) log.warn("a pass of this collection will not be signed", { collection: request.collectionId, ...unsigned });
-        else body.attestation = attest(verdictSigningSecret, body, request.collectionName!);
+        if (unsigned) {
+          log.warn("a pass of this collection will not be signed", { collection: request.collectionId, ...unsigned });
+          if (unsigned.doubtedContentHash) body.doubtedContentHash = unsigned.doubtedContentHash;
+        } else body.attestation = attest(verdictSigningSecret, body, request.collectionName!);
       }
       if (run) await slack.collectionFinished(run.message, request, body, Date.now() - started);
       const outcome = await postResult(request, body);

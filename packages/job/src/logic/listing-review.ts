@@ -32,6 +32,8 @@ Return exactly: {"verdict":"ok"|"curator","summary":"what decided it, in one sen
 export interface ListingOutcome {
   /** Why a person has to look; undefined only when the model cleared everything it was sent. */
   reason?: string;
+  /** The model read it and asked for a person, as opposed to a review that could not be completed. */
+  doubted?: true;
   /** The model did not answer, and asking again may get an answer. */
   retryable?: boolean;
 }
@@ -66,7 +68,7 @@ export async function reviewListing(reviewer: Reviewer, { collectionName, metada
   ];
   const outcomes = await Promise.all(Array.from({ length: calls }, (_, i) => ask(reviewer, { ...shared, images: [...pictures, ...images.slice(i * perCall, (i + 1) * perCall)] }, signal)));
   const refused = outcomes.filter(({ reason }) => reason);
-  return refused.find(({ retryable }) => !retryable) ?? refused[0] ?? {};
+  return refused.find(({ doubted }) => doubted) ?? refused.find(({ retryable }) => !retryable) ?? refused[0] ?? {};
 }
 
 async function ask(reviewer: Reviewer, request: ReviewRequest, signal?: AbortSignal): Promise<ListingOutcome> {
@@ -74,7 +76,7 @@ async function ask(reviewer: Reviewer, request: ReviewRequest, signal?: AbortSig
   if (!result.ok) return { reason: `the listing review was not answered: ${result.reason}`, retryable: result.retryable };
   if (result.metadata.promptDigest !== request.promptDigest) return { reason: "the listing review answered another prompt" };
   const answer = (result.answer ?? {}) as { verdict?: unknown; summary?: unknown; reviewedCaptureIds?: unknown };
-  if (answer.verdict !== "ok") return { reason: `listing review: ${typeof answer.summary === "string" ? answer.summary : "no readable verdict"}` };
+  if (answer.verdict !== "ok") return { reason: `listing review: ${typeof answer.summary === "string" ? answer.summary : "no readable verdict"}`, ...(answer.verdict === "curator" ? { doubted: true } : {}) };
   const reviewed = new Set(Array.isArray(answer.reviewedCaptureIds) ? answer.reviewedCaptureIds : []);
   return request.images.every(({ id }) => reviewed.has(id)) ? {} : { reason: "the listing review did not cover every image" };
 }

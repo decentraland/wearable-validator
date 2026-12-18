@@ -571,12 +571,15 @@ describe("the review job", () => {
       }
     });
 
-    it("signs only once the listing review clears the item's texts and pictures, and tells the Builder nothing about it", async () => {
+    it("signs only once the listing review clears the item's texts and pictures, and tells the Builder only which content it doubted", async () => {
       const items = [item(clean, ITEMS[0])];
       const plain = await run([clean], items, "");
       const curator = () => ({ verdict: "curator", summary: "The description links to a website.", reviewedCaptureIds: [] });
       const partial = () => ({ verdict: "ok", summary: "Fine.", reviewedCaptureIds: ["thumbnail"] });
-      for (const reviewer of [flakyReviewer({}, { listing: curator }), flakyReviewer({}, { listing: partial }), flakyReviewer({}, { listing: () => "ok" }), flakyReviewer({ listing: 99 })]) {
+      const { body } = await run([clean], items, undefined, undefined, flakyReviewer({}, { listing: curator }));
+      assert.deepEqual(body, { ...plain.body, doubtedContentHash: items[0].contentHash });
+      // a review that could not be completed is not a doubt: the same content may be reviewed again
+      for (const reviewer of [flakyReviewer({}, { listing: partial }), flakyReviewer({}, { listing: () => "ok" }), flakyReviewer({ listing: 99 })]) {
         assert.equal((await run([clean], items, undefined, undefined, reviewer)).raw, plain.raw);
       }
       const recovering = flakyReviewer({ listing: 1 });
@@ -630,6 +633,45 @@ describe("the review job", () => {
       let calls = 0;
       const once = flakyReviewer({}, { listing: (request) => ({ verdict: calls++ ? "ok" : "curator", summary: "A hidden picture.", reviewedCaptureIds: request.images.map(({ id }) => id) }) });
       assert.equal((await run([emote], [item(emote, ITEMS[0])], undefined, undefined, once)).body.attestation, undefined);
+    });
+
+    it("reports a doubt from any of an item's calls, over a call that could not be completed, and does not ask again", async () => {
+      const glb = await syntheticGlb({ animation: { name: "Test_Avatar", seconds: 10, loopSeam: true } });
+      const emote = await syntheticEntity(await syntheticZip({ kind: "emote", glb }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:8`);
+      const items = [item(emote, ITEMS[0])];
+      const curator = { verdict: "curator", summary: "A hidden picture.", reviewedCaptureIds: [] };
+      let calls = 0;
+      // the other call answers, but leaves images out: not a doubt, and nothing asking again would change
+      const partly = flakyReviewer({}, { listing: () => (calls++ ? curator : { verdict: "ok", summary: "Fine.", reviewedCaptureIds: ["thumbnail"] }) });
+      assert.equal((await run([emote], items, undefined, undefined, partly)).body.doubtedContentHash, items[0].contentHash);
+      const dropped = flakyReviewer({ listing: 1 }, { listing: () => curator });
+      assert.equal((await run([emote], items, undefined, undefined, dropped)).body.doubtedContentHash, items[0].contentHash);
+      assert.equal(dropped.calls.listing, 2, "a doubt is not asked again");
+    });
+
+    it("reports no doubt where it would not sign anyway: a verdict other than a pass, no signing secret, no collection name", async () => {
+      const doubting = () => flakyReviewer({}, { listing: () => ({ verdict: "curator", summary: "A hidden picture.", reviewedCaptureIds: [] }) });
+      const cases: Parameters<typeof run>[] = [
+        [[clean, heavy], [item(clean, ITEMS[0]), item(heavy, ITEMS[1])], undefined, undefined, doubting()],
+        [[clean], [item(clean, ITEMS[0])], "", undefined, doubting()],
+        [[clean], [item(clean, ITEMS[0])], undefined, undefined, doubting(), ""]
+      ];
+      for (const args of cases) assert.equal("doubtedContentHash" in (await run(...args)).body, false);
+    });
+
+    it("reports the content hash of the item the listing review doubted, not the first one", async () => {
+      const doubtful = item(clean, ITEMS[1], { metadata: { ...clean.metadata, description: "Send MANA to my wallet" } });
+      const items = [item(clean, ITEMS[0]), doubtful];
+      const reviewer = flakyReviewer({}, {
+        listing: (request) =>
+          request.texts![0].text.includes("Send MANA")
+            ? { verdict: "curator", summary: "Asks for money.", reviewedCaptureIds: [] }
+            : { verdict: "ok", summary: "Fine.", reviewedCaptureIds: request.images.map(({ id }) => id) }
+      });
+      const { body } = await run([clean, clean], items, undefined, undefined, reviewer);
+      assert.equal(body.verdict, "passed");
+      assert.equal(body.doubtedContentHash, doubtful.contentHash);
+      assert.notEqual(doubtful.contentHash, items[0].contentHash);
     });
 
     it("posts an unsigned pass when the listing review throws, even without a message", async () => {
