@@ -635,6 +635,35 @@ describe("the review job", () => {
       assert.equal((await run([emote], [item(emote, ITEMS[0])], undefined, undefined, once)).body.attestation, undefined);
     });
 
+    it("reports a doubt from any of an item's calls, over a call that could not be completed, and does not ask again", async () => {
+      const glb = await syntheticGlb({ animation: { name: "Test_Avatar", seconds: 10, loopSeam: true } });
+      const emote = await syntheticEntity(await syntheticZip({ kind: "emote", glb }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:8`);
+      const items = [item(emote, ITEMS[0])];
+      const curator = { verdict: "curator", summary: "A hidden picture.", reviewedCaptureIds: [] };
+      let calls = 0;
+      // the other call answers, but leaves images out: not a doubt, and nothing asking again would change
+      const partly = flakyReviewer({}, { listing: () => (calls++ ? curator : { verdict: "ok", summary: "Fine.", reviewedCaptureIds: ["thumbnail"] }) });
+      assert.equal((await run([emote], items, undefined, undefined, partly)).body.doubtedContentHash, items[0].contentHash);
+      const dropped = flakyReviewer({ listing: 1 }, { listing: () => curator });
+      assert.equal((await run([emote], items, undefined, undefined, dropped)).body.doubtedContentHash, items[0].contentHash);
+      assert.equal(dropped.calls.listing, 2, "a doubt is not asked again");
+    });
+
+    it("reports the content hash of the item the listing review doubted, not the first one", async () => {
+      const doubtful = item(clean, ITEMS[1], { metadata: { ...clean.metadata, description: "Send MANA to my wallet" } });
+      const items = [item(clean, ITEMS[0]), doubtful];
+      const reviewer = flakyReviewer({}, {
+        listing: (request) =>
+          request.texts![0].text.includes("Send MANA")
+            ? { verdict: "curator", summary: "Asks for money.", reviewedCaptureIds: [] }
+            : { verdict: "ok", summary: "Fine.", reviewedCaptureIds: request.images.map(({ id }) => id) }
+      });
+      const { body } = await run([clean, clean], items, undefined, undefined, reviewer);
+      assert.equal(body.verdict, "passed");
+      assert.equal(body.doubtedContentHash, doubtful.contentHash);
+      assert.notEqual(doubtful.contentHash, items[0].contentHash);
+    });
+
     it("posts an unsigned pass when the listing review throws, even without a message", async () => {
       const plain = await run([clean], [item(clean, ITEMS[0])], "");
       for (const message of ["socket closed", ""]) {
