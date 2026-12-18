@@ -33,7 +33,7 @@ export function propBounds(doc: Document, { framesPerSecond, maxFrames, minVisib
   // with a single clip, the avatar's, the client draws nothing from the file
   if (clips.length < 2) return undefined;
   const { nodes, meshes } = drawnNodes(doc);
-  const drawn = drawnMeshes(meshes);
+  const drawn = drawnMeshes(meshes, minVisibleMeters);
   const vertices = drawn.reduce((total, { geometry }) => total + geometry.positions.length / 3, 0);
   if (vertices === 0) return undefined;
   if (vertices > maxVertices) return vertices;
@@ -117,12 +117,12 @@ interface Geometry {
   starts: number[];
   joints: number[];
   weights: number[];
-  /** The largest side of what follows each joint. */
+  /** The largest side of what follows each joint, or of the whole mesh when that is too small to tell. */
   extents: number[];
 }
 
 /** Each mesh with what moves it: its node, or the joints of its skin. */
-function drawnMeshes(nodes: Node[]): { parts: { node: Node; bind?: Matrix }[]; geometry: Geometry }[] {
+function drawnMeshes(nodes: Node[], minExtentToJudge: number): { parts: { node: Node; bind?: Matrix }[]; geometry: Geometry }[] {
   const read = new Map<Mesh, Map<Skin | null, Geometry>>();
   return nodes.flatMap((node) => {
     const mesh = node.getMesh()!;
@@ -131,14 +131,14 @@ function drawnMeshes(nodes: Node[]): { parts: { node: Node; bind?: Matrix }[]; g
     const known = bySkin.get(skin);
     // a skin ignores its node's place, so a second node draws the same thing in the same place
     if (known && skin) return [];
-    const geometry = known ?? geometryOf(mesh, skin);
+    const geometry = known ?? geometryOf(mesh, skin, minExtentToJudge);
     read.set(mesh, bySkin.set(skin, geometry));
     const inverse = skin?.getInverseBindMatrices();
     return [{ parts: skin ? skin.listJoints().map((joint, i) => ({ node: joint, bind: inverse?.getElement(i, []) })) : [{ node }], geometry }];
   });
 }
 
-function geometryOf(mesh: Mesh, skin: Skin | null): Geometry {
+function geometryOf(mesh: Mesh, skin: Skin | null, minExtentToJudge: number): Geometry {
   const jointCount = skin ? skin.listJoints().length : 1;
   const primitives = mesh.listPrimitives();
   const positions = new Float64Array(3 * primitives.reduce((total, primitive) => total + (primitive.getAttribute("POSITION")?.getCount() ?? 0), 0));
@@ -173,7 +173,16 @@ function geometryOf(mesh: Mesh, skin: Skin | null): Geometry {
       geometry.starts.push(geometry.joints.length);
     }
   }
-  geometry.extents = low.map((from, joint) => Math.max(0, ...from.map((value, axis) => high[joint][axis] - value)));
+  const extentOf = (from: number[], to: number[]) => Math.max(0, ...from.map((value, axis) => to[axis] - value));
+  const whole = extentOf(
+    [0, 1, 2].map((axis) => Math.min(...low.map((from) => from[axis]))),
+    [0, 1, 2].map((axis) => Math.max(...high.map((to) => to[axis]))),
+  );
+  // a bone holding a single vertex spans nothing, so its own size would always read as hidden
+  geometry.extents = low.map((from, joint) => {
+    const own = extentOf(from, high[joint]);
+    return own >= minExtentToJudge ? own : whole;
+  });
   return geometry;
 }
 

@@ -58,6 +58,21 @@ describe("prop-area (E-10)", () => {
     assert.ok((await run(clip("scale", [[1, 1, 1], [20, 20, 20]]))).length > 0);
   });
 
+  it("measures a skinned prop whose bones each hold a single vertex", async () => {
+    const { doc } = await parseGlb(await syntheticGlb({ prop: { bones: 64 }, animations: [avatar, still] }));
+    const primitive = doc.getRoot().listMeshes().find((mesh) => mesh.getName() !== "Avatar_Mesh" && mesh.listPrimitives()[0].getAttribute("JOINTS_0"))!.listPrimitives()[0];
+    const position = primitive.getAttribute("POSITION")!;
+    const joints = primitive.getAttribute("JOINTS_0")!;
+    assert.ok(position.getCount() <= 64);
+    // each corner on its own bone, 6 m wide: no bone's own vertices span anything
+    for (let i = 0; i < position.getCount(); i++) {
+      position.setElement(i, position.getElement(i, [0, 0, 0]).map((value) => Math.sign(value) * 3));
+      joints.setElement(i, [i, 0, 0, 0]);
+    }
+    const findings = of(await validate(await new WebIO().writeBinary(doc), { checks: ["prop-area"], itemType: "emote" }), "prop-area");
+    assert.equal(findings.length, 1);
+  });
+
   it("ignores a prop parked outside while its scale hides it", async () => {
     const parked = clip("translation", [[9, 0, 0], [9, 0, 0]]);
     assert.deepEqual(await runChanged((_, node) => node("Prop_Bone_0").setScale([0, 0, 0]), parked), []);

@@ -443,7 +443,8 @@ export function createReviewJob(components: ReviewJobComponents) {
       let unsigned: Unsigned | undefined = request.collectionName ? undefined : { reason: "the request names no collection, and the marketplace shows its name" };
       for (const item of request.items) {
         const { result: judged, thumbnail, captures, size, files } = await validateItem(item);
-        const reason = await whyWithheld(item);
+        // a throw here would fail every redelivery the same way, and the Builder would never get a result
+        const reason = await whyWithheld(item).catch((error: unknown) => `The item's content hash could not be recomputed (${messageOf(error)}); a curator reviews it.`);
         const result = reason ? withoutPass(judged, reason) : judged;
         if (reason) {
           withheld.add(result);

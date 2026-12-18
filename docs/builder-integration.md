@@ -164,6 +164,13 @@ service that does not trust the Builder (the one that approves collections on-ch
   not listed, since the Builder chooses which items to send.
 - A proof stays valid for its 6 hours whatever happens next. Right before approving, the service checks that it belongs
   to the collection's latest review and that no curator has rejected the collection since.
+- Check the signature in constant time, as the callback's above, and only then parse `payload`:
+
+  ```ts
+  const expected = `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}`;
+  const valid = expected.length === signature.length && timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+  ```
+
 - `rejected` and `error` results never carry it, and neither does a `passed` one with a part nobody judged (below).
 - Deploy order: builder-server first. It drops the result fields it does not know without an error, so until it knows
   `attestation` every proof would be lost. Set the secret once builder-server stores the field.
@@ -172,8 +179,8 @@ service that does not trust the Builder (the one that approves collections on-ch
 
 `contentHash` covers the whole metadata and every file, and a signature approves them with no human. So one item with a
 part nobody judged leaves its collection without `attestation`, and a curator approves it as without signing. The
-verdict, the findings and the rest of the body stay the same; the reason is only in the job's log (`a pass of this
-collection will not be signed`). It happens when an item has:
+verdict and the findings stay the same, and only `doubtedContentHash` (below) may be added; the reason is only in the
+job's log (`a pass of this collection will not be signed`). It happens when an item has:
 
 - a file that is not a representation's `mainFile`, the thumbnail or the rarity image, nor a copy of one (same hash),
   whether a representation lists it or not. An emote's sound is one: its format and length are checked, but nothing
