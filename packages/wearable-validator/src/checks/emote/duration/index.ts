@@ -77,7 +77,7 @@ export const duration: CheckDefinition = {
             finding(
               meta,
               "warning",
-              `Keyframe spacing suggests ~${round1(fps)} fps — emotes are expected around ${expectedFps} fps (±${fpsTolerance}). Re-export the animation sampled at ${expectedFps} fps.`,
+              `The animation seems to be exported at about ${round1(fps)} fps, and emotes are expected at ${expectedFps} fps (±${fpsTolerance}). Export it again at ${expectedFps} fps so it plays smoothly.`,
               { where: model.mainFile, measured: round1(fps), limit: `${expectedFps}±${fpsTolerance} fps`, data: { advisory: true } }
             )
           );

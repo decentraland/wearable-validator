@@ -161,16 +161,16 @@ export const qrCode: CheckDefinition = {
       findings.push(finding(meta, "error", message, { where, data }));
     };
     const unscanned = (label: string, where: string, size: { width: number; height: number }): void => {
-      findings.push(finding(meta, "warning", `${label} is ${size.width}×${size.height} — too large to scan for QR codes (the scanner reads images up to ${megapixels} megapixels). Shrink it to the texture and thumbnail size limits so it can be checked.`, {
+      findings.push(finding(meta, "warning", `${label} is ${size.width}×${size.height}, too large to be checked for QR codes (this review reads images up to ${megapixels} megapixels). Make it smaller, within the size limits for textures and thumbnails.`, {
         where, measured: `${size.width}×${size.height}`, limit: `${megapixels} megapixels`
       }));
     };
     const rules = ctx.manifest.images;
     const unreadableCode = (label: string, where: string): void => {
-      findings.push(finding(meta, "error", `${label} contains a QR code whose content this scanner can't read (for example one symbol of a multi-part code) — phone scanners may still open it, and QR codes aren't allowed in published content. Remove it.`, { where, data: { decoded: "" } }));
+      findings.push(finding(meta, "error", `${label} contains a QR code. This review couldn't read where it leads, but a phone might, and QR codes aren't allowed in published content. Remove it.`, { where, data: { decoded: "" } }));
     };
     const unreadable = (label: string, where: string): void => {
-      findings.push(finding(meta, "warning", `${label} has an image header that could not be read, so it was not scanned for QR codes. Re-export it as a standard PNG or JPEG so it can be checked.`, { where }));
+      findings.push(finding(meta, "warning", `${label} can't be opened as an image, so it wasn't checked for QR codes. Export it again as a standard PNG or JPEG.`, { where }));
     };
 
     const budget = { left: ctx.manifest.images.maxScanPixels, skipped: 0 };
@@ -195,7 +195,7 @@ export const qrCode: CheckDefinition = {
 
     if (budget.skipped > 0) {
       const scanMegapixels = Math.round(ctx.manifest.images.maxScanPixels / 100000) / 10;
-      findings.push(finding(meta, "warning", `${budget.skipped} texture${budget.skipped === 1 ? " was" : "s were"} not scanned for QR codes — the item's textures add up to more than the ${scanMegapixels} megapixels the scanner reads per item. Remove unused or duplicate textures so every one can be checked.`, {
+      findings.push(finding(meta, "warning", `${budget.skipped} texture${budget.skipped === 1 ? " was" : "s were"} not checked for QR codes, because the item has more texture area than this review reads (${scanMegapixels} megapixels). Remove unused or repeated textures so all of them can be checked.`, {
         measured: `${budget.skipped} unscanned`, limit: `${scanMegapixels} megapixels`
       }));
     }

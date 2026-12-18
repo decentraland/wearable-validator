@@ -58,7 +58,7 @@ export const socialOutcomes: CheckDefinition = {
     }
     if (emoteData.startAnimation != null && (!outcomes || outcomes.length === 0)) {
       findings.push(
-        finding(meta, "error", "startAnimation is set but the emote has no outcomes — social emotes need both (ADR-287). Add outcomes or remove startAnimation.", {
+        finding(meta, "error", "This social emote has a start animation but no outcomes, so nothing happens when another player joins. Add at least one outcome, or remove the start animation.", {
           data: { hasOutcomes: false }
         })
       );
@@ -72,7 +72,7 @@ export const socialOutcomes: CheckDefinition = {
               finding(
                 meta,
                 "error",
-                `Outcome ${index + 1} references the clip "${clip}", which doesn't exist in the GLB (clips found: ${[...clipNamesInGlb].join(", ") || "none"}). Fix the clip name in the outcome.`,
+                `Outcome ${index + 1} plays the animation "${clip}", but the file has no animation with that name (it has: ${[...clipNamesInGlb].join(", ") || "none"}). Correct the name in the outcome, or rename the animation in the file.`,
                 { where: clip, data: { outcome: index + 1 } }
               )
             );

@@ -61,11 +61,11 @@ export const boneTargets: CheckDefinition = {
           );
         };
         report(offending.mesh, (list, one) =>
-          `Clip "${clipName}" animates the mesh ${one ? "node" : "nodes"} ${list} — emotes may only animate avatar bones, never meshes or objects. Remove the object animation and animate the skeleton instead.`);
+          `The animation "${clipName}" moves the ${one ? "mesh" : "meshes"} ${list}. Emotes can only move the avatar's bones, not meshes or objects. Remove that animation and animate the skeleton instead.`);
         report(offending.prop, (list, one) =>
-          `Clip "${clipName}" animates the prop ${one ? "bone" : "bones"} ${list} — bones under "${propArmatureName}" may only be animated from a clip ending in "_Prop". Move those keys to the prop clip.`);
+          `The animation "${clipName}" moves the prop ${one ? "bone" : "bones"} ${list}. Bones under "${propArmatureName}" can only be animated from the animation ending in "_Prop". Move those keys there.`);
         report(offending.unknown, (list, one) =>
-          `Clip "${clipName}" animates ${list}, which ${one ? "is not a canonical Avatar_* bone" : "are not canonical Avatar_* bones"}. Retarget the animation to the Decentraland skeleton (check the bone names' exact casing).`);
+          `The animation "${clipName}" moves ${list}, which ${one ? "isn't a bone" : "aren't bones"} of the Decentraland avatar. Retarget the animation to the avatar's skeleton, and check the capital letters in the bone names.`);
       }
     }
     return findings;

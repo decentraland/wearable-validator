@@ -23,26 +23,26 @@ export const smartWearable: CheckDefinition = {
     const findings: Finding[] = [];
     for (const path of ctx.emptyFiles) {
       findings.push(
-        finding(meta, "error", `"${path}" is a 0-byte file — empty files break deployment (it was ignored during validation). Remove it from the zip.`, { where: path })
+        finding(meta, "error", `"${path}" is an empty file. Empty files make publishing fail, so it was skipped in this review. Remove it from the zip.`, { where: path })
       );
     }
     if (!isSmartWearable(ctx)) return findings;
 
     const scenes = sceneFiles(ctx);
-    if (scenes.length === 0) findings.push(finding(meta, "error", "The item looks like a smart wearable but has no scene.json — include the scene definition."));
+    if (scenes.length === 0) findings.push(finding(meta, "error", "This looks like a smart wearable, but it has no scene.json, the file that describes its scene. Run \"npm run pack\" in the project folder and upload the smart-wearable.zip it creates."));
     const scenePermissions: string[] = [];
     for (const scenePath of scenes) {
       const scene = readScene(ctx, scenePath);
       if (!scene) {
-        findings.push(finding(meta, "error", `"${scenePath}" is not a valid scene definition (a JSON object) — re-export the smart wearable.`, { where: scenePath }));
+        findings.push(finding(meta, "error", `"${scenePath}" can't be read as a scene description. Fix it in the project, run "npm run pack" in its folder and upload the smart-wearable.zip it creates.`, { where: scenePath }));
         continue;
       }
       const { main, requiredPermissions } = scene;
       const mainPath = typeof main === "string" && main !== "" ? resolveMain(scenePath, main) : undefined;
       if (typeof main !== "string" || main === "") {
-        findings.push(finding(meta, "error", `"${scenePath}" declares no main script — set "main" to the compiled JS bundle.`, { where: scenePath }));
+        findings.push(finding(meta, "error", `"${scenePath}" doesn't say which script to run: its "main" field is missing or empty. Set "main" to the compiled script of the project (for example bin/index.js), run "npm run pack" in the project folder and upload the smart-wearable.zip it creates.`, { where: scenePath }));
       } else if (!mainPath || !ctx.files.has(mainPath)) {
-        findings.push(finding(meta, "error", `"${scenePath}" points at "${main}" but that file is not in the item next to it — include the compiled bundle.`, { where: mainPath ?? main }));
+        findings.push(finding(meta, "error", `"${scenePath}" runs the script "${main}", but that file isn't in the item. Run "npm run pack" in the project folder, which compiles the script, and upload the smart-wearable.zip it creates.`, { where: mainPath ?? main }));
       }
       if (Array.isArray(requiredPermissions)) scenePermissions.push(...requiredPermissions.filter((p): p is string => typeof p === "string"));
     }
@@ -51,7 +51,7 @@ export const smartWearable: CheckDefinition = {
     for (const permission of permissions) {
       if (!PERMISSION_VALUES.has(permission)) {
         findings.push(
-          finding(meta, "warning", `Required permission "${permission}" is not in the allowed set (${[...PERMISSION_VALUES].join(", ")}) — it will be flagged for committee review.`, {
+          finding(meta, "warning", `The smart wearable asks for the permission "${permission}", which isn't one of the standard ones (${[...PERMISSION_VALUES].join(", ")}). A curator will review why it needs it.`, {
             where: "requiredPermissions",
             data: { permission }
           })
@@ -63,7 +63,7 @@ export const smartWearable: CheckDefinition = {
     for (const [path, bytes] of ctx.files) {
       if (path.endsWith(".mp4") && bytes.length > videoLimit) {
         findings.push(
-          finding(meta, "error", `Video "${path}" is ${mb(bytes.length)} MB; the maximum is ${mb(videoLimit)} MB.`, {
+          finding(meta, "error", `The video "${path}" is ${mb(bytes.length)} MB and the maximum is ${mb(videoLimit)} MB. Compress it or make it shorter.`, {
             where: path,
             measured: bytes.length,
             limit: videoLimit

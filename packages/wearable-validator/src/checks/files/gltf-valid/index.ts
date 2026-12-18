@@ -16,21 +16,21 @@ function glbContainerFindings(path: string, bytes: Uint8Array): Finding[] {
   const out: Finding[] = [];
   const err = (message: string) => out.push(finding(meta, "error", message, { where: path }));
   if (bytes.length < 20) {
-    err(`"${path}" is truncated (${bytes.length} bytes) — a GLB needs a 12-byte header plus a JSON chunk. Re-export the model.`);
+    err(`"${path}" is incomplete (${bytes.length} bytes), so it can't be loaded. The export or the upload was probably interrupted. Export the model again as glTF Binary (.glb) and upload it again.`);
     return out;
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(0, true) !== GLB_MAGIC) {
-    err(`"${path}" does not start with the GLB magic bytes — the file is not a glTF 2.0 binary.`);
+    err(`"${path}" isn't a valid GLB file, so it can't be loaded. Export the model again as glTF Binary (.glb). In Blender: File → Export → glTF 2.0, Format: glTF Binary.`);
     return out;
   }
   const version = view.getUint32(4, true);
   if (version !== 2) {
-    err(`"${path}" declares glTF version ${version} — only glTF 2.0 is supported. Re-export with a current exporter.`);
+    err(`"${path}" was exported as glTF ${version}, and Decentraland only loads glTF 2.0. Export it again with a current version of your 3D tool.`);
   }
   const declaredLength = view.getUint32(8, true);
   if (declaredLength !== bytes.length) {
-    err(`"${path}" declares a length of ${declaredLength} bytes but the file is ${bytes.length} bytes — the file is corrupt or truncated. Re-export it.`);
+    err(`"${path}" is damaged: it should be ${declaredLength} bytes long, but the file is ${bytes.length} bytes. The export or the upload was probably interrupted. Export the model again.`);
   }
   let offset = 12;
   let first = true;
@@ -38,18 +38,18 @@ function glbContainerFindings(path: string, bytes: Uint8Array): Finding[] {
     const chunkLength = view.getUint32(offset, true);
     const chunkType = view.getUint32(offset + 4, true);
     if (offset + 8 + chunkLength > bytes.length) {
-      err(`"${path}" has a chunk at byte ${offset} that runs past the end of the file — the file is corrupt or truncated.`);
+      err(`"${path}" is damaged: part of its data is missing at the end of the file. Export the model again.`);
       return out;
     }
     if (first) {
       if (chunkType !== GLB_CHUNK_JSON) {
-        err(`"${path}"'s first chunk is not the JSON chunk — the GLB container is malformed.`);
+        err(`"${path}" is damaged: its contents aren't in the order a GLB file needs. Export the model again as glTF Binary (.glb).`);
         return out;
       }
       try {
         JSON.parse(new TextDecoder().decode(bytes.subarray(offset + 8, offset + 8 + chunkLength)));
       } catch {
-        err(`"${path}"'s JSON chunk is not valid JSON — the file is corrupt. Re-export the model.`);
+        err(`"${path}" is damaged: the description of the model inside the file can't be read. Export the model again.`);
       }
       first = false;
     }
@@ -74,7 +74,7 @@ export const gltfValid: CheckDefinition = {
       if (bytes && isGlb(bytes)) findings.push(...glbContainerFindings(path, bytes));
     }
     if (ctx.parseError) {
-      findings.push(finding(meta, "error", `The model failed to parse: ${ctx.parseError}.`));
+      findings.push(finding(meta, "error", `${ctx.parseErrorFile ? `"${ctx.parseErrorFile}"` : "The model"} can't be opened, so the rest of it couldn't be checked. Export it again as glTF Binary (.glb).`, { data: { detail: ctx.parseError } }));
     }
     return findings;
   }

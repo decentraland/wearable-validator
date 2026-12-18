@@ -8,4 +8,6 @@ export const EMOTES = "https://docs.decentraland.org/creator/wearables-and-emote
 export const PROPS = "https://docs.decentraland.org/creator/wearables-and-emotes/emotes/props-and-sounds";
 export const UPLOADING = "https://docs.decentraland.org/creator/wearables-and-emotes/manage-collections/uploading-wearables";
 export const SMART = "https://docs.decentraland.org/creator/scenes-sdk7/kinds-of-projects/smart-wearables";
+/** The Blender add-on that exports items with the settings the rules ask for; messages that name it link here. */
+export const BLENDER_TOOLKIT = "https://github.com/decentraland/dcl-blender-toolkit";
 export const POLICY = "https://decentraland.org/content-policy/";

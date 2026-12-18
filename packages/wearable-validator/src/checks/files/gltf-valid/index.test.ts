@@ -12,7 +12,7 @@ describe("gltf-valid (S-02)", () => {
     const findings = only((await validate(zip, { checks: ["gltf-valid"] })).findings, "gltf-valid");
     assert.ok(findings.length >= 1);
     for (const f of findings) assert.equal(f.severity, "error");
-    assert.ok(findings.some((f) => /corrupt|truncated/.test(f.message)));
+    assert.ok(findings.some((f) => /damaged|incomplete/.test(f.message)));
   });
 
   it("errors on an invalid JSON chunk and surfaces the parse error", async () => {
@@ -29,8 +29,11 @@ describe("gltf-valid (S-02)", () => {
     const findings = only((await validate(await syntheticZip({ glb }), { checks: ["gltf-valid"] })).findings, "gltf-valid");
     assert.ok(findings.length >= 2);
     for (const f of findings) assert.equal(f.severity, "error");
-    assert.ok(findings.some((f) => /not valid JSON/.test(f.message)));
-    assert.ok(findings.some((f) => /failed to parse/.test(f.message)));
+    assert.ok(findings.some((f) => /can't be read/.test(f.message)));
+    const unopened = findings.find((f) => /^"model\.glb" can't be opened/.test(f.message));
+    assert.ok(unopened);
+    assert.doesNotMatch(unopened.message, /failed to parse/);
+    assert.match(String(unopened.data?.detail), /failed to parse/);
   });
 
   it("passes a well-formed GLB and is not applicable to facial features", async () => {

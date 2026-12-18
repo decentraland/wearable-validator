@@ -25,7 +25,7 @@ export const animationClips: CheckDefinition = {
       const names = anims.map((a) => a.getName());
       if (anims.length === 0) {
         findings.push(
-          finding(meta, "error", "No animation clips found — an emote GLB must contain the animation (one clip, or an _Avatar + _Prop pair).", {
+          finding(meta, "error", "The file has no animation. An emote needs one animation, or two when it has a prop: one ending in _Avatar and one ending in _Prop.", {
             where: model.mainFile,
             measured: 0
           })
@@ -50,7 +50,7 @@ export const animationClips: CheckDefinition = {
             finding(
               meta,
               "error",
-              `With ${anims.length} clips, one must end in "_Avatar" and one in "_Prop" — found: ${names.join(", ")}. Rename the clips.`,
+              `An emote with ${anims.length} animations needs one ending in "_Avatar" and one ending in "_Prop". This file has: ${names.join(", ")}. Rename them.`,
               { where: model.mainFile, data: { clips: names } }
             )
           );

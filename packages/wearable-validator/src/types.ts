@@ -150,6 +150,8 @@ export interface CheckContext {
   models: ParsedModel[];
   /** Set when GLB parsing failed — model/emote checks skip with this reason. */
   parseError?: string;
+  /** The model file parseError is about. */
+  parseErrorFile?: string;
   manifest: Manifest;
   /** 0-byte zip entries stripped at load — smart-wearable's stray-file rule reports them. */
   emptyFiles: string[];
