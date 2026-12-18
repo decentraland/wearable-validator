@@ -6,7 +6,7 @@ import { createBuilderComponent, SIGNATURE_HEADER, signature, TIMESTAMP_HEADER }
 import { asComment, createSlackComponent, itemMessage, sizeText } from "../src/adapters/slack.js";
 import type { IWorkQueueComponent, QueueMessage } from "../src/adapters/work-queue.js";
 import { noModelReviewer } from "../src/adapters/reviewer.js";
-import { collectionResult, createReviewJob, mergeVisual, sizeOf, visualRetryDelays, type CollectionResultBody, type ItemResult } from "../src/logic/review-job.js";
+import { collectionResult, createReviewJob, mergeVisual, sizeOf, unansweredRows, visualRetryDelays, type CollectionResultBody, type ItemResult } from "../src/logic/review-job.js";
 import { InvalidReviewRequest, parseReviewRequest, REVIEW_EVENT, summarizeRequest, type ReviewItem, type ValidationRequest } from "../src/logic/review-request.js";
 import { fakeRenderer, fakeReviewer, flakyReviewer, silentLogs, type RenderCalls } from "./fakes.js";
 import type { CaptureRecord, CaptureRequest, Finding, Result, Reviewer } from "@dcl-regenesislabs/wearable-validator";
@@ -221,6 +221,29 @@ describe("visualRetryDelays", () => {
     assert.deepEqual(visualRetryDelays("5000, 20000,60000"), [5_000, 20_000, 60_000]);
     assert.deepEqual(visualRetryDelays(""), []);
     for (const bad of ["10s", "-1", "1.5", "10000,,30000"]) assert.throws(() => visualRetryDelays(bad), /VISUAL_RETRY_DELAYS_MS/);
+  });
+});
+
+describe("unansweredRows", () => {
+  const row = (overrides: Record<string, unknown>) => ({ check: "emote-quality", group: "rendering", status: "errored", coverage: "missing", ...overrides });
+  const result = (checks: unknown[]) => ({ passed: null, checks, findings: [] }) as unknown as Result;
+
+  it("names each unanswered check with its reason, so a curator can tell inconclusive from a refusal or a budget", () => {
+    const rows = unansweredRows(result([
+      row({ skipReason: "The avatar is too small to judge." }),
+      row({ check: "thumbnail-honesty", retryable: true, skipReason: "The OAuth account is rate limited.", review: { stopReason: "error" } }),
+      row({ check: "visual-quality", status: "passed" })
+    ]));
+    assert.deepEqual(rows, [
+      { check: "emote-quality (not retryable)", reason: "emote-quality: The avatar is too small to judge." },
+      { check: "thumbnail-honesty", reason: "thumbnail-honesty: The OAuth account is rate limited. [stop: error]" }
+    ]);
+  });
+
+  it("says so when a row has no reason, and cuts a long one", () => {
+    const [none, long] = unansweredRows(result([row({}), row({ check: "visual-quality", skipReason: `a\n${"b".repeat(400)}` })]));
+    assert.equal(none.reason, "emote-quality: no reason given");
+    assert.ok(!long.reason.includes("\n") && long.reason.endsWith("…") && long.reason.length < 340);
   });
 });
 
