@@ -13,9 +13,6 @@ export interface PropWindows {
   moved: Window[];
 }
 
-const CLIP_TOLERANCE_SECONDS = 0.1;
-const SCAN_STEP_SECONDS = 1 / 60;
-
 /** Uniform in [0, 1) from the system's random source: Math.random can be predicted. */
 export const random = (): number => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
@@ -25,7 +22,7 @@ export function clipSeconds(doc: Document): number | string {
   const avatar = clips.find((clip) => /_avatar$/i.test(clip.getName())) ?? clips[0];
   const seconds = avatar ? clipDuration(avatar) : 0;
   if (seconds <= 0) return "the emote has no clip to look through";
-  if (clips.some((clip) => clipDuration(clip) > seconds + CLIP_TOLERANCE_SECONDS)) return "a prop's clip is longer than the avatar's, and its end is not rendered";
+  if (clips.some((clip) => clipDuration(clip) > seconds + manifest.signing.clipLengthToleranceSeconds)) return "a prop's clip is longer than the avatar's, and its end is not rendered";
   return seconds;
 }
 
@@ -115,7 +112,7 @@ function valuesAt(channel: AnimationChannel, times: number[]): number[][] {
 
 function scanTimes(channels: AnimationChannel[], seconds: number): number[] {
   const times = new Set([seconds]);
-  for (let time = 0; time < seconds; time += SCAN_STEP_SECONDS) times.add(time);
+  for (let time = 0; time < seconds; time += 1 / manifest.signing.scanFramesPerSecond) times.add(time);
   for (const channel of channels) {
     const keys = channelKeys(channel)!;
     for (let i = 0; i < keys.count; i++) if (keyTime(keys, i) <= seconds) times.add(keyTime(keys, i));

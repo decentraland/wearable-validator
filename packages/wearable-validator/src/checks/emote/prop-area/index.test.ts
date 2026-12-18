@@ -79,6 +79,13 @@ describe("prop-area (E-10)", () => {
     assert.deepEqual(await run(outcome, clip("translation", [[1.4, 0, 0], [1.4, 0, 0]], "Armature_Prop", "Start_Prop")), []);
   });
 
+  it("measures no more clips than an emote may have, which animation-clips rejects anyway", async () => {
+    const far = clip("translation", [[widthMeters, 0, 0], [widthMeters, 0, 0]], "Prop_Bone_0", "Third_Prop");
+    const extra = Array.from({ length: manifest.emote.maxClipsWithProps }, (_, i) => clip("translation", [[0, 0, 0], [0, 0, 0]], "Prop_Bone_0", `Extra_${i}_Prop`));
+    assert.deepEqual(await run(...extra, far), []);
+    assert.equal((await run(far)).length, 1);
+  });
+
   it("rejects props with too many vertices to measure, and survives very deep hierarchies", async () => {
     const result = await runChecks({ prop: { triangles: manifest.emote.propArea.maxVertices / 3 + 1 }, animations: [avatar, still] }, ["prop-area"]);
     assert.deepEqual(of(result, "prop-area").map(({ data }) => data?.metric), ["vertices"]);

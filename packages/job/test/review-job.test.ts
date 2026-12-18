@@ -9,6 +9,7 @@ import type { IWorkQueueComponent, QueueMessage } from "../src/adapters/work-que
 import { noModelReviewer } from "../src/adapters/reviewer.js";
 import { itemContentHash, verdictSigningSecret as readSigningSecret, type Attestation } from "../src/logic/attestation.js";
 import { collectionResult, createReviewJob, mergeVisual, sizeOf, visualRetryDelays, type CollectionResultBody, type ItemResult } from "../src/logic/review-job.js";
+import { reviewListing } from "../src/logic/listing-review.js";
 import { InvalidReviewRequest, parseReviewRequest, REVIEW_EVENT, summarizeRequest, type ReviewItem, type ValidationRequest } from "../src/logic/review-request.js";
 import { fakeRenderer, fakeReviewer, flakyReviewer, silentLogs, type RenderCalls } from "./fakes.js";
 import type { CaptureRecord, CaptureRequest, Finding, Result, Reviewer, ReviewRequest } from "@dcl-regenesislabs/wearable-validator";
@@ -672,6 +673,13 @@ describe("the review job", () => {
       assert.equal(body.verdict, "passed");
       assert.equal(body.doubtedContentHash, doubtful.contentHash);
       assert.notEqual(doubtful.contentHash, items[0].contentHash);
+    });
+
+    it("reviews the texts and the marketplace pictures even with no render to send", async () => {
+      const reviewer = flakyReviewer({});
+      const listing = { collectionName: NAME, metadata: clean.metadata, thumbnail: pngBytes(8, 8), rarityImage: pngBytes(8, 8), captures: [], textures: [] };
+      assert.deepEqual(await reviewListing(reviewer, listing), {});
+      assert.equal(reviewer.calls.listing, 1);
     });
 
     it("posts an unsigned pass when the listing review throws, even without a message", async () => {

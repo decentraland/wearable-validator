@@ -9,7 +9,8 @@ interface Rgba {
   data: Uint8ClampedArray;
 }
 
-// the Builder's canvas gradient ends at width / 1.75 from the centre
+// the Builder's canvas gradient ends at width / 1.75 from the centre (creators-website src/lib/media.ts); if it changes,
+// no rarity image matches and nothing is signed
 const GRADIENT_RADIUS = 1 / 1.75;
 
 function decode(bytes: Uint8Array): Rgba | undefined {

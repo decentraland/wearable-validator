@@ -83,7 +83,9 @@
     "wearableAzimuthDegrees": 270,
     "elevationDegrees": 30,
     "maxImageEdge": 1024,
-    "maxReviewCalls": 4
+    "maxReviewCalls": 4,
+    "clipLengthToleranceSeconds": 0.1,
+    "scanFramesPerSecond": 60
   },
   "boundingBox": {
     "width": 2.42,

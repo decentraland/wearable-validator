@@ -54,7 +54,8 @@ export async function reviewListing(reviewer: Reviewer, { collectionName, metada
     ...textures
   ];
   const perCall = SIGNING_IMAGES_PER_CALL;
-  const calls = Math.ceil(images.length / perCall);
+  // the texts and the two marketplace pictures are reviewed even when there is no render
+  const calls = Math.max(1, Math.ceil(images.length / perCall));
   const shared = {
     check: "listing",
     prompt: listingPrompt,

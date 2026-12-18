@@ -15,6 +15,8 @@ export interface PropBoundsOptions {
   minVisibleMeters: number;
   /** What is measured at most, counted once for every node that draws it. */
   maxVertices: number;
+  /** Clips measured at most: `animation-clips` rejects more, and each costs frames × vertices. */
+  maxClips: number;
 }
 
 type Matrix = readonly number[];
@@ -26,7 +28,7 @@ const AVATAR_COPY = /_reference|_basemesh$|^m_mask_/i;
  * Undefined when the emote draws no prop, or how many vertices it draws when they are over maxVertices. Shape keys are
  * not applied.
  */
-export function propBounds(doc: Document, { framesPerSecond, maxFrames, minVisibleMeters, maxVertices }: PropBoundsOptions): PropBounds | number | undefined {
+export function propBounds(doc: Document, { framesPerSecond, maxFrames, minVisibleMeters, maxVertices, maxClips }: PropBoundsOptions): PropBounds | number | undefined {
   const clips = doc.getRoot().listAnimations();
   // with a single clip, the avatar's, the client draws nothing from the file
   if (clips.length < 2) return undefined;
@@ -77,7 +79,7 @@ export function propBounds(doc: Document, { framesPerSecond, maxFrames, minVisib
   const moving = clips.map((clip) => ({ clip, channels: channelsByNode(clip) })).filter(({ channels }) => [...channels.keys()].some((node) => needed.has(node)));
   if (moving.length === 0) measure(new Map(), 0);
   // each clip on its own, over the rest pose: a social emote plays them one at a time, and only one may move the props
-  for (const { clip, channels } of moving) {
+  for (const { clip, channels } of moving.slice(0, maxClips)) {
     const seconds = clipDuration(clip);
     const frames = Math.min(Math.ceil(seconds * framesPerSecond), maxFrames);
     for (let frame = 0; frame <= frames; frame++) measure(channels, frames ? (seconds * frame) / frames : 0);

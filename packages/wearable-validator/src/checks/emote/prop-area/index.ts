@@ -14,8 +14,8 @@ function boundsOf(ctx: CheckContext, model: ParsedModel): PropBounds | number | 
   const known = measured.get(ctx) ?? new Map<ParsedModel, PropBounds | number | undefined>();
   measured.set(ctx, known);
   if (!known.has(model)) {
-    const { expectedFps, maxFrames, propArea: { minVisibleMeters, maxVertices } } = ctx.manifest.emote;
-    known.set(model, propBounds(model.doc, { framesPerSecond: expectedFps, maxFrames, minVisibleMeters, maxVertices }));
+    const { expectedFps, maxFrames, maxClipsWithProps, propArea: { minVisibleMeters, maxVertices } } = ctx.manifest.emote;
+    known.set(model, propBounds(model.doc, { framesPerSecond: expectedFps, maxFrames, minVisibleMeters, maxVertices, maxClips: maxClipsWithProps }));
   }
   return known.get(model);
 }
