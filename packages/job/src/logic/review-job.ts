@@ -368,7 +368,7 @@ export function createReviewJob(components: ReviewJobComponents) {
       const unjudged = unjudgedParts(entityInput(item, files), result.findings);
       return unjudged.length > 0 ? needsCurator("unjudged", unjudged.join("; ")) : undefined;
     } catch (error) {
-      return needsCurator("incomplete", messageOf(error));
+      return needsCurator("unjudged", messageOf(error));
     }
   }
 
@@ -475,7 +475,7 @@ export function createReviewJob(components: ReviewJobComponents) {
         else if (request.collectionName) judgedItems.push({ item, result, files, captures: captures.filter(({ request: view }) => !view.skin) });
       }
       let body = collectionResult(request, items, withheld);
-      if (verdictSigningSecret && body.verdict === "passed") {
+      if (verdictSigningSecret && signable && body.verdict === "passed") {
         if (needs.size === 0 && !request.collectionName) needs.set(items[0], needsCurator("incomplete", "the request names no collection, and the marketplace shows its name"));
         if (needs.size === 0) {
           const notCleared = await firstNotCleared(request.collectionName!, judgedItems);
