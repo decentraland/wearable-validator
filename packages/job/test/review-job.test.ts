@@ -722,6 +722,11 @@ describe("the review job", () => {
       const { reason } = body.items[0].needsCurator!;
       assert.equal(reason.length, 1000);
       assert.ok(reason.endsWith("…"));
+      // the emoji's first half falls on the last unit kept: dropped whole, as a lone surrogate is not valid JSON text to store
+      const straddling = `${"a".repeat(1000 - 2 - "listing review: ".length)}😀${"b".repeat(10)}`;
+      const cut = (await run([clean], [item(clean, ITEMS[0])], undefined, undefined, flakyReviewer({}, { listing: () => ({ verdict: "curator", summary: straddling, reviewedCaptureIds: [] }) }))).body.items[0].needsCurator!.reason;
+      assert.ok(cut.length <= 1000 && cut.endsWith("a…"));
+      assert.doesNotMatch(cut, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
     });
 
     it("tells the channel which item a curator approves, and why", async () => {
