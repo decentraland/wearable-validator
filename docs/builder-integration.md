@@ -179,8 +179,8 @@ service that does not trust the Builder (the one that approves collections on-ch
 
 `contentHash` covers the whole metadata and every file, and a signature approves them with no human. So one item with a
 part nobody judged leaves its collection without `attestation`, and a curator approves it as without signing. The
-verdict and the findings stay the same, and only `doubtedContentHash` (below) may be added; the reason is only in the
-job's log (`a pass of this collection will not be signed`). It happens when an item has:
+verdict and the findings stay the same; the items that keep it from being signed carry `needsCurator` (below), and the
+job logs the first of them (`a pass of this collection will not be signed`). It happens when an item has:
 
 - a file that is not a representation's `mainFile`, the thumbnail or the rarity image, nor a copy of one (same hash),
   whether a representation lists it or not. An emote's sound is one: its format and length are checked, but nothing
@@ -202,15 +202,33 @@ job's log (`a pass of this collection will not be signed`). It happens when an i
 - texts or pictures the listing review does not clear. No answer, after the usual retries, is not a clearance. It does not
   judge copyright.
 
-When the listing review read an item and asked for a person, the result carries `doubtedContentHash`, that item's
-`contentHash`. The Builder remembers it and leaves that exact content to a curator if it comes again; changed content has
-another hash and is reviewed anew. A review that could not be completed is not a doubt, and the reason stays in the log.
-The hash covers the item, not the collection name: a doubt about the name alone is remembered only while the item stays
-the same. The model also asks for a person when it cannot make out a text or a picture, so a render that
-came out wrong leaves that content to a curator too: it errs on the safe side.
+#### `needsCurator`
+
+With `VERDICT_SIGNING_SECRET` set, a `passed` result without `attestation` says why on its items: each item that keeps
+it from being signed carries `needsCurator`, which a curator reads as sent (English, for an internal audience):
+
+```json
+"needsCurator": { "kind": "unjudged", "reason": "no check listens to \"male/sound.mp3\"" }
+```
+
+- `unjudged`: the item holds parts no check judges (the list above, except the listing review), or they could not be
+  listed. Every such item carries it, with all its parts joined by `; `.
+- `doubted`: the listing review read the item and asked for a person; `reason` is the model's summary. The Builder
+  remembers the item's `contentHash` and leaves that exact content to a curator if it comes again; changed content has
+  another hash and is reviewed anew. The hash covers the item, not the collection name: a doubt about the name alone is
+  remembered only while the item stays the same. The model also asks for a person when it cannot make out a text or a
+  picture, so a render that came out wrong leaves that content to a curator too: it errs on the safe side.
+- `incomplete`: the listing review did not finish: no answer after the usual retries, renders that did not fit in the
+  runtime left, the job stopping, an answer that did not cover every image or answered another prompt, or a request
+  without `collectionName` (then the first item carries it, when no item is `unjudged`). Not a doubt: the same content
+  may be reviewed again.
+
+The listing review only runs when no item is `unjudged`, and stops at the first item it does not clear, so at most one
+item is `doubted` or `incomplete`, and the items after it are not reviewed. `reason` is at most 1,000 characters.
+Rejected and `error` results, and every result without the secret, carry no `needsCurator`.
 
 A request without `collectionName` is not signed either, nor one whose renders and model call do not fit in what is left
-of the job's runtime: the result is then posted unsigned.
+of the job's runtime: the result is then posted unsigned, with `needsCurator` (`incomplete` unless an item is `unjudged`).
 
 The listing review runs after every item is validated, only with the secret set, when the collection passed and nothing
 above applies. It asks the model about each item's name, description, tags and translations with the collection's name,
