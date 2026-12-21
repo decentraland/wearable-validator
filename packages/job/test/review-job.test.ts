@@ -552,6 +552,9 @@ describe("the review job", () => {
       return { body: builder.body(), raw: builder.posts[0].body };
     };
     const WRONG = "bafkreiwrong";
+    /** The body without its `needsCurator`, which is all signing adds to an unsigned pass. */
+    const withoutNeeds = (body: CollectionResultBody) => ({ ...body, items: body.items.map(({ needsCurator: _, ...result }) => result) });
+    const kinds = (body: CollectionResultBody) => body.items.map(({ needsCurator }) => needsCurator?.kind);
 
     it("signs a passed verdict, naming the content it judged and when the signature expires", async () => {
       const items = [item(clean, ITEMS[0]), item(clean, ITEMS[1])];
@@ -590,21 +593,32 @@ describe("the review job", () => {
         const signing = await run([entity, clean], items, undefined, undefined, reviewer);
         const plain = await run([entity, clean], items, "");
         assert.equal(signing.body.verdict, "passed");
-        assert.equal(signing.raw, plain.raw, "the Builder receives exactly what it does without signing");
+        assert.equal(signing.body.attestation, undefined);
+        assert.deepEqual(withoutNeeds(signing.body), plain.body, "only the reason is added to what the Builder receives without signing");
+        assert.deepEqual(kinds(signing.body), ["unjudged", undefined]);
         assert.equal(reviewer.calls.listing, undefined, "the model is not asked for what cannot be signed");
       }
     });
 
-    it("signs only once the listing review clears the item's texts and pictures, and tells the Builder only which content it doubted", async () => {
+    it("signs only once the listing review clears the item's texts and pictures, and tells a doubt from a review that did not finish", async () => {
       const items = [item(clean, ITEMS[0])];
       const plain = await run([clean], items, "");
       const curator = () => ({ verdict: "curator", summary: "The description links to a website.", reviewedCaptureIds: [] });
       const partial = () => ({ verdict: "ok", summary: "Fine.", reviewedCaptureIds: ["thumbnail"] });
       const { body } = await run([clean], items, undefined, undefined, flakyReviewer({}, { listing: curator }));
-      assert.deepEqual(body, { ...plain.body, doubtedContentHash: items[0].contentHash });
+      assert.deepEqual(body, { ...plain.body, items: [{ ...plain.body.items[0], needsCurator: { kind: "doubted", reason: "listing review: The description links to a website." } }] });
       // a review that could not be completed is not a doubt: the same content may be reviewed again
-      for (const reviewer of [flakyReviewer({}, { listing: partial }), flakyReviewer({}, { listing: () => "ok" }), flakyReviewer({ listing: 99 })]) {
-        assert.equal((await run([clean], items, undefined, undefined, reviewer)).raw, plain.raw);
+      const unfinished = [
+        [flakyReviewer({}, { listing: partial }), "the listing review did not cover every image"],
+        [flakyReviewer({}, { listing: () => "ok" }), "listing review: no readable verdict"],
+        [flakyReviewer({ listing: 99 }), /^the listing review was not answered: /]
+      ] as const;
+      for (const [reviewer, reason] of unfinished) {
+        const { body: unsigned } = await run([clean], items, undefined, undefined, reviewer);
+        assert.deepEqual(withoutNeeds(unsigned), plain.body);
+        assert.equal(unsigned.items[0].needsCurator?.kind, "incomplete");
+        if (typeof reason === "string") assert.equal(unsigned.items[0].needsCurator?.reason, reason);
+        else assert.match(unsigned.items[0].needsCurator!.reason, reason);
       }
       const recovering = flakyReviewer({ listing: 1 });
       assert.ok((await run([clean], items, undefined, undefined, recovering)).body.attestation, "a dropped call is asked again");
@@ -629,10 +643,11 @@ describe("the review job", () => {
       assert.equal(ids.filter((id) => id.startsWith("Base")).length, 10);
     });
 
-    it("does not sign without the collection's name, and asks no model about it", async () => {
+    it("does not sign without the collection's name, asks no model about it, and says so on the first item", async () => {
       const reviewer = flakyReviewer({});
-      const { body } = await run([clean], [item(clean, ITEMS[0])], undefined, undefined, reviewer, " ");
+      const { body } = await run([clean], [item(clean, ITEMS[0]), item(clean, ITEMS[1])], undefined, undefined, reviewer, " ");
       assert.deepEqual([body.verdict, body.attestation, reviewer.calls.listing], ["passed", undefined, undefined]);
+      assert.deepEqual(body.items.map(({ needsCurator }) => needsCurator), [{ kind: "incomplete", reason: "the request names no collection, and the marketplace shows its name" }, undefined]);
     });
 
     it("signs an emote with a prop, whose texture the listing review sees", async () => {
@@ -667,23 +682,59 @@ describe("the review job", () => {
       let calls = 0;
       // the other call answers, but leaves images out: not a doubt, and nothing asking again would change
       const partly = flakyReviewer({}, { listing: () => (calls++ ? curator : { verdict: "ok", summary: "Fine.", reviewedCaptureIds: ["thumbnail"] }) });
-      assert.equal((await run([emote], items, undefined, undefined, partly)).body.doubtedContentHash, items[0].contentHash);
+      assert.deepEqual(kinds((await run([emote], items, undefined, undefined, partly)).body), ["doubted"]);
       const dropped = flakyReviewer({ listing: 1 }, { listing: () => curator });
-      assert.equal((await run([emote], items, undefined, undefined, dropped)).body.doubtedContentHash, items[0].contentHash);
+      assert.deepEqual(kinds((await run([emote], items, undefined, undefined, dropped)).body), ["doubted"]);
       assert.equal(dropped.calls.listing, 2, "a doubt is not asked again");
     });
 
-    it("reports no doubt where it would not sign anyway: a verdict other than a pass, no signing secret, no collection name", async () => {
+    it("says no item needs a curator where it would not sign anyway: a verdict other than a pass, no signing secret", async () => {
       const doubting = () => flakyReviewer({}, { listing: () => ({ verdict: "curator", summary: "A hidden picture.", reviewedCaptureIds: [] }) });
+      const sounding = await syntheticEntity(await syntheticZip({ kind: "emote", extraFiles: { "sound.mp3": new TextEncoder().encode("anything") } }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:7`);
       const cases: Parameters<typeof run>[] = [
         [[clean, heavy], [item(clean, ITEMS[0]), item(heavy, ITEMS[1])], undefined, undefined, doubting()],
+        [[sounding, heavy], [item(sounding, ITEMS[0]), item(heavy, ITEMS[1])], undefined, undefined, doubting()],
         [[clean], [item(clean, ITEMS[0])], "", undefined, doubting()],
-        [[clean], [item(clean, ITEMS[0])], undefined, undefined, doubting(), ""]
+        [[sounding], [item(sounding, ITEMS[0])], "", undefined, doubting()],
+        [[clean], [item(clean, ITEMS[0])], "", undefined, doubting(), ""]
       ];
-      for (const args of cases) assert.equal("doubtedContentHash" in (await run(...args)).body, false);
+      for (const args of cases) assert.ok((await run(...args)).body.items.every((result) => !("needsCurator" in result)));
     });
 
-    it("reports the content hash of the item the listing review doubted, not the first one", async () => {
+    it("gives every unjudged item its own reasons, joined, and asks the model about none", async () => {
+      const urn = (n: number) => `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:${n}`;
+      const sounding = await syntheticEntity(await syntheticZip({ kind: "emote", extraFiles: { "sound.mp3": new TextEncoder().encode("anything") } }), urn(5));
+      const both = await syntheticEntity(await syntheticZip({ extraFiles: { "notes.txt": new TextEncoder().encode("anything") } }), urn(6));
+      const bannered = { ...both, metadata: { ...both.metadata, banner: "Anything" } };
+      const reviewer = flakyReviewer({});
+      const { body } = await run([clean, sounding, bannered], [item(clean, ITEMS[0]), item(sounding, ITEMS[1]), item(bannered, "33333333-4444-4555-8666-777777777777")], undefined, undefined, reviewer);
+      assert.deepEqual([body.verdict, body.attestation, reviewer.calls.listing], ["passed", undefined, undefined]);
+      assert.deepEqual(body.items.map(({ needsCurator }) => needsCurator), [
+        undefined,
+        { kind: "unjudged", reason: 'no check listens to "sound.mp3"' },
+        { kind: "unjudged", reason: 'no check reads the metadata field banner; no check reads "notes.txt"' }
+      ]);
+    });
+
+    it("cuts a long reason to what the Builder stores", async () => {
+      const summary = "A hidden picture. ".repeat(100);
+      const { body } = await run([clean], [item(clean, ITEMS[0])], undefined, undefined, flakyReviewer({}, { listing: () => ({ verdict: "curator", summary, reviewedCaptureIds: [] }) }));
+      const { reason } = body.items[0].needsCurator!;
+      assert.equal(reason.length, 1000);
+      assert.ok(reason.endsWith("…"));
+    });
+
+    it("tells the channel which item a curator approves, and why", async () => {
+      const slack = fakeSlack();
+      await run([clean], [item(clean, ITEMS[0])], undefined, slack.fetch, flakyReviewer({}, { listing: () => ({ verdict: "curator", summary: "Asks for money.", reviewedCaptureIds: [] }) }));
+      const verdict = slack.calls.filter((call) => call.method === "chat.update").map((call) => JSON.stringify(call.body)).join();
+      assert.match(verdict, new RegExp(`a curator approves it: \\*${clean.metadata.name}\\*: listing review: Asks for money\\.`));
+      const signed = fakeSlack();
+      await run([clean], [item(clean, ITEMS[0])], undefined, signed.fetch);
+      assert.doesNotMatch(signed.calls.map((call) => JSON.stringify(call.body)).join(), /a curator approves it/);
+    });
+
+    it("reports the item the listing review doubted, not the first one, and reviews none after it", async () => {
       const doubtful = item(clean, ITEMS[1], { metadata: { ...clean.metadata, description: "Send MANA to my wallet" } });
       const items = [item(clean, ITEMS[0]), doubtful];
       const reviewer = flakyReviewer({}, {
@@ -692,10 +743,12 @@ describe("the review job", () => {
             ? { verdict: "curator", summary: "Asks for money.", reviewedCaptureIds: [] }
             : { verdict: "ok", summary: "Fine.", reviewedCaptureIds: request.images.map(({ id }) => id) }
       });
-      const { body } = await run([clean, clean], items, undefined, undefined, reviewer);
+      const after = item(clean, "33333333-4444-4555-8666-777777777777", { metadata: { ...clean.metadata, description: "Also fine" } });
+      const { body } = await run([clean, clean], [...items, after], undefined, undefined, reviewer);
       assert.equal(body.verdict, "passed");
-      assert.equal(body.doubtedContentHash, doubtful.contentHash);
-      assert.notEqual(doubtful.contentHash, items[0].contentHash);
+      assert.deepEqual(kinds(body), [undefined, "doubted", undefined]);
+      assert.equal(body.items[1].needsCurator?.reason, "listing review: Asks for money.");
+      assert.equal(reviewer.calls.listing, 2, "the item after the doubt is not reviewed");
     });
 
     it("reviews the texts and the marketplace pictures even with no render to send", async () => {
@@ -707,9 +760,11 @@ describe("the review job", () => {
 
     it("posts an unsigned pass when the listing review throws, even without a message", async () => {
       const plain = await run([clean], [item(clean, ITEMS[0])], "");
-      for (const message of ["socket closed", ""]) {
+      for (const [message, reason] of [["socket closed", "socket closed"], ["", "an error without a message"]]) {
         const throwing = flakyReviewer({}, { listing: () => { throw new Error(message); } });
-        assert.equal((await run([clean], [item(clean, ITEMS[0])], undefined, undefined, throwing)).raw, plain.raw);
+        const { body } = await run([clean], [item(clean, ITEMS[0])], undefined, undefined, throwing);
+        assert.deepEqual(withoutNeeds(body), plain.body);
+        assert.deepEqual(body.items[0].needsCurator, { kind: "incomplete", reason });
       }
     });
 
