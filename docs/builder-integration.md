@@ -271,7 +271,7 @@ Other warnings do not prevent the signature: they are about parts that were judg
 ## 3. What the Builder does with it
 
 How builder-server (`src/Curation/AutoCuration.*` and `src/Curation/AutoApproval.*`) behaves around the contract, last
-checked against decentraland/builder-server#896 at `dbae849`. It is the Builder's to change; it is written here
+checked against builder-server `master` at `e2e4f08`. It is the Builder's to change; it is written here
 because it decides what a missing or refused answer costs, and what a pass is worth.
 
 - **Three feature flags.** `builder-auto-curation`: the Builder sends requests. `builder-auto-curation-review-flow`:
@@ -288,21 +288,28 @@ because it decides what a missing or refused answer costs, and what a pass is wo
   made after the run started stands.
 - **Automatic approval.** A signed pass that is neither informational nor stale is approved when it covers, with their
   current hashes, every item that differs from the chain (every item if the collection was never approved), none of
-  them is a smart wearable, and fewer than 50 approvals were requested in the last 24 hours. The Builder records the
+  them is a smart wearable, and fewer than 50 approvals were requested in the last 24 hours
+  (`AUTO_APPROVAL_DAILY_LIMIT` can lower that number, never raise it). The Builder records the
   request and a separate approval job, the only one holding the approving wallet (a Curators Committee member whose key
   lives in AWS KMS), checks the signature and the items' hashes again and approves on-chain: `rescueItems`, the
   Catalyst deployment, then `setApproved`. Changes to an approved collection go the same way, without `setApproved`.
   While it runs the collection is out of the curators' queue and takes no changes; if it fails, or gets no answer in 6
-  hours, a curator takes over. The job does not take the Builder's word for the limit or the flag: it reads the flag
-  itself and counts its own wallet's approvals on-chain. The job never sees this repo's code: it only needs the same
-  `VERDICT_SIGNING_SECRET`.
+  hours, a curator takes over. The job does not take the Builder's word for the limit or the kill switch: it reads
+  `builder-automatic-approval` itself, before starting and again before `setApproved`, and counts its own wallet's
+  approvals of the last 24 hours on-chain. The job never sees this repo's code; the only secret it shares with the
+  validator is `VERDICT_SIGNING_SECRET`.
 - **What the validator leaves to a person.** An item the job does not sign, such as a smart wearable or an emote with
   sound or social outcomes, keeps the whole pass unsigned, so a curator decides. The Builder also refuses smart
-  wearables on its own. An item whose texts or pictures the AI review left to a person (`doubtedContentHash`) stays with a
-  curator, whatever a later run says, until its content changes.
-- **After a curator's rejection.** A run started while the last curator decision is a rejection is informational: its
-  verdict is shown but neither rejects nor approves, and a curator decides. Only a later curator approval ends this. A
-  creator's request that changes nothing since the last run is recorded as an appeal, not a new run.
+  wearables on its own. An item whose texts or pictures the AI review left to a person (`needsCurator` of kind `doubted`, or the
+  `doubtedContentHash` older builds sent) stays with a curator, whatever a later run says, until its content changes.
+  Curators see each item's `needsCurator` reason; creators never do.
+- **After a curator's rejection.** A requested review is refused (409): the creator submits changes instead. A run
+  started by those changes, by an edit or by an appeal while the last curator decision is a rejection is informational:
+  its verdict is shown but neither rejects nor approves, and a curator decides. Only a later curator approval ends
+  this. A creator can appeal a rejection explicitly, with an optional note; a request that changes nothing since a
+  rejection is recorded as an appeal, not a new run.
+- **Other refused requests (409).** A requested review of an approved collection with nothing new, a run already in
+  progress, nothing changed since the last run, or a collection too large to validate.
 - **Items edited during the run.** For a `passed` or `rejected` verdict the Builder compares each `contentHash` with
   the item's current one and marks the ones that changed as stale: their findings are not shown, and a stale pass is
   never approved.
@@ -314,7 +321,7 @@ because it decides what a missing or refused answer costs, and what a pass is wo
 - **The sweep.** Every 10 minutes the Builder looks for runs started more than 2 hours ago without a verdict, and for
   those that ended in a retryable error, and sends them again with a new `validationId` and the items' current
   content: up to 3 times, within 7 days, unless a curator decided meanwhile. After the third it stops and tells the
-  curators. The same sweep validates again, up to 5 times a day per collection, a collection under review whose items
+  curators. The same sweep validates again, up to 5 times a day per collection (edit runs, not counted against the creator), a collection under review whose items
   were edited after a verdict, after a failed approval or after an appeal. A result for a `validationId` that is no
   longer the latest is answered 204 and ignored.
 
