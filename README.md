@@ -8,6 +8,11 @@ supplies, renders it on both body shapes and asks a vision model to judge what i
 Mandated by [DAO proposal e2a13c58](https://decentraland.org/governance/proposal/?id=e2a13c58-d66d-412d-802f-83190d063636): automate the objective half of wearable curation.
 
 
+Creators meet it in the Builder: the rules it checks are explained in
+[Automatic Review](https://docs.decentraland.org/creator/wearables-and-emotes/publishing/automatic-review), and what
+happens after they publish in
+[Publishing Collections](https://docs.decentraland.org/creator/wearables-and-emotes/publishing/publishing-collections).
+
 ## What's here
 
 | | |
