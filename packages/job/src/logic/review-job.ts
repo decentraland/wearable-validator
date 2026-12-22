@@ -60,6 +60,14 @@ export interface ItemResult {
   unsupported?: boolean;
   /** Why the item could not be validated, or why it cannot pass whatever the checks found. */
   error?: string;
+  /** Passed items of a passed collection only, with a signing secret: why a curator approves the collection instead of the signature. */
+  needsCurator?: NeedsCurator;
+}
+
+export interface NeedsCurator {
+  /** unjudged: a part no check judges · doubted: the listing review asked for a person · incomplete: the listing review did not finish. */
+  kind: "unjudged" | "doubted" | "incomplete";
+  reason: string;
 }
 
 /** What the Builder receives: the collection's verdict and one result per item. */
@@ -74,10 +82,8 @@ export interface CollectionResultBody {
   retryable?: boolean;
   rulesVersion: string;
   items: ItemResult[];
-  /** passed only, with a signing secret and every part of every item judged: proves the verdict to a service that does not trust the Builder. */
+  /** passed only, with a signing secret and no item that needs a curator: proves the verdict to a service that does not trust the Builder. */
   attestation?: Attestation;
-  /** passed without attestation only: the content hash of an item the listing review left to a person, so that sending it again unchanged is not another try. */
-  doubtedContentHash?: string;
 }
 
 export interface ReviewJobComponents {
@@ -166,11 +172,13 @@ export function sizeOf(item: ReviewItem, files: Map<string, Uint8Array>): ItemSi
   return { bytes: uniqueBytesTotal(files.values()), limit: fileSizeLimit(item.itemType, category) };
 }
 
-interface Unsigned {
-  item?: string;
-  reason: string;
-  /** The content hash of the item, when the listing review read it and asked for a person. */
-  doubtedContentHash?: string;
+// the Builder bounds the reason it stores
+const NEEDS_CURATOR_REASON_MAX = 1000;
+
+function needsCurator(kind: NeedsCurator["kind"], reason: string): NeedsCurator {
+  if (reason.length <= NEEDS_CURATOR_REASON_MAX) return { kind, reason };
+  const kept = reason.slice(0, NEEDS_CURATOR_REASON_MAX - 1).replace(/[\uD800-\uDBFF]$/, "");
+  return { kind, reason: `${kept}…` };
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)) || "an error without a message";
@@ -178,6 +186,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /** A passed item, with what its signature is decided on. */
 interface JudgedItem {
   item: ReviewItem;
+  result: ItemResult;
   files: Map<string, Uint8Array>;
   captures: CaptureRecord[];
 }
@@ -341,26 +350,25 @@ export function createReviewJob(components: ReviewJobComponents) {
   }
 
   /**
-   * Why a passed collection must not be signed, or undefined: a signature approves it with no human, so everything it
-   * covers must have been judged. Unlike a finding or a withheld pass, the reason is only logged: a curator approves it.
+   * The first item the listing review does not clear, and why: a signature approves the collection with no human, so
+   * one is enough, and the model is not asked about the rest.
    */
-  async function whyUnsigned(collectionName: string, judged: JudgedItem[]): Promise<Unsigned | undefined> {
+  async function firstNotCleared(collectionName: string, judged: JudgedItem[]): Promise<{ result: ItemResult; needs: NeedsCurator } | undefined> {
     // shifted, so that each item's files and views are freed once it is done
     for (let next = judged.shift(); next; next = judged.shift()) {
       const { reason, doubted } = await whyNotCleared(collectionName, next).catch((error: unknown) => ({ reason: messageOf(error), doubted: undefined }));
-      if (reason !== undefined) return { item: next.item.itemId, reason, ...(doubted ? { doubtedContentHash: next.item.contentHash } : {}) };
+      if (reason !== undefined) return { result: next.result, needs: needsCurator(doubted ? "doubted" : "incomplete", reason) };
     }
     return undefined;
   }
 
-  /** What already rules a signature out without rendering or asking the model. */
-  function whyUnsignable(item: ReviewItem, result: ItemResult, files: Map<string, Uint8Array> | undefined): Unsigned | undefined {
-    if (result.passed !== true || !files) return { item: item.itemId, reason: "it did not pass" };
+  /** What rules out signing a passed item without rendering or asking the model: the parts no check judges. */
+  function whyUnjudged(item: ReviewItem, result: ItemResult, files: Map<string, Uint8Array>): NeedsCurator | undefined {
     try {
       const unjudged = unjudgedParts(entityInput(item, files), result.findings);
-      return unjudged.length > 0 ? { item: item.itemId, reason: unjudged.join("; ") } : undefined;
+      return unjudged.length > 0 ? needsCurator("unjudged", unjudged.join("; ")) : undefined;
     } catch (error) {
-      return { item: item.itemId, reason: messageOf(error) };
+      return needsCurator("unjudged", messageOf(error));
     }
   }
 
@@ -440,7 +448,9 @@ export function createReviewJob(components: ReviewJobComponents) {
       const items: ItemResult[] = [];
       const withheld = new Set<ItemResult>();
       const judgedItems: JudgedItem[] = [];
-      let unsigned: Unsigned | undefined = request.collectionName ? undefined : { reason: "the request names no collection, and the marketplace shows its name" };
+      const needs = new Map<ItemResult, NeedsCurator>();
+      // a collection with an item that did not pass is never signed, so nothing more is judged
+      let signable = Boolean(verdictSigningSecret);
       for (const item of request.items) {
         const { result: judged, thumbnail, captures, size, files } = await validateItem(item);
         // a throw here would fail every redelivery the same way, and the Builder would never get a result
@@ -452,18 +462,29 @@ export function createReviewJob(components: ReviewJobComponents) {
         }
         items.push(result);
         if (run) await slack.itemValidated(run.thread, { item, result, thumbnail, captures, size });
-        if (!verdictSigningSecret || unsigned) continue;
-        unsigned = whyUnsignable(item, result, files);
-        // one item is enough to leave the collection unsigned, so nothing is kept for the others
-        if (unsigned) judgedItems.length = 0;
-        else judgedItems.push({ item, files: files!, captures: captures.filter(({ request: view }) => !view.skin) });
+        if (!signable) continue;
+        if (result.passed !== true || !files) {
+          signable = false;
+          judgedItems.length = 0;
+          continue;
+        }
+        const unjudged = whyUnjudged(item, result, files);
+        if (unjudged) needs.set(result, unjudged);
+        // one item is enough to leave the collection unsigned, so the listing review keeps nothing for the others
+        if (needs.size > 0) judgedItems.length = 0;
+        else if (request.collectionName) judgedItems.push({ item, result, files, captures: captures.filter(({ request: view }) => !view.skin) });
       }
-      const body = collectionResult(request, items, withheld);
-      if (verdictSigningSecret && body.verdict === "passed") {
-        unsigned ??= await whyUnsigned(request.collectionName!, judgedItems);
-        if (unsigned) {
-          log.warn("a pass of this collection will not be signed", { collection: request.collectionId, ...unsigned });
-          if (unsigned.doubtedContentHash) body.doubtedContentHash = unsigned.doubtedContentHash;
+      let body = collectionResult(request, items, withheld);
+      if (verdictSigningSecret && signable && body.verdict === "passed") {
+        if (needs.size === 0 && !request.collectionName) needs.set(items[0], needsCurator("incomplete", "the request names no collection, and the marketplace shows its name"));
+        if (needs.size === 0) {
+          const notCleared = await firstNotCleared(request.collectionName!, judgedItems);
+          if (notCleared) needs.set(notCleared.result, notCleared.needs);
+        }
+        if (needs.size > 0) {
+          const [[first, why]] = needs;
+          log.warn("a pass of this collection will not be signed", { collection: request.collectionId, items: needs.size, item: first.itemId, kind: why.kind, reason: why.reason });
+          body = { ...body, items: items.map((result) => (needs.has(result) ? { ...result, needsCurator: needs.get(result) } : result)) };
         } else body.attestation = attest(verdictSigningSecret, body, request.collectionName!);
       }
       if (run) await slack.collectionFinished(run.message, request, body, Date.now() - started);

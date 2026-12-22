@@ -171,12 +171,19 @@ export function collectionMessage(request: ValidationRequest, finished?: { body:
     return { text: `${title} — validating`, blocks };
   }
   const { body, ms } = finished;
-  const verdict = collectionVerdict(body);
-  blocks.push(section(`*Verdict* ${verdict}`));
   const items = new Map(request.items.map((item) => [item.itemId, item]));
+  const waiting = body.attestation ? undefined : body.items.find((result) => result.needsCurator);
+  const named = (result: ItemResult): string => {
+    const item = items.get(result.itemId);
+    return item ? itemName(item) : result.itemId;
+  };
+  const verdict = collectionVerdict(body);
+  // the reason may quote the model or the creator's texts
+  const why = waiting ? ` · a curator approves it: *${inertMrkdwn(named(waiting))}*: ${inertMrkdwn(waiting.needsCurator!.reason)}` : "";
+  blocks.push(section(`*Verdict* ${verdict}${why}`));
   const lines = body.items.map((result) => {
     const item = items.get(result.itemId);
-    return `• *${inertMrkdwn(item ? itemName(item) : result.itemId)}* — ${itemVerdict(result)}${item ? ` · ${counts(item, result)}` : ""}`;
+    return `• *${inertMrkdwn(named(result))}* — ${itemVerdict(result)}${item ? ` · ${counts(item, result)}` : ""}`;
   });
   blocks.push(...sections(lines, MAX_BLOCKS - 4));
   context.push(`rules v${body.rulesVersion}`, `${Math.round(ms / 1000)} s`);
