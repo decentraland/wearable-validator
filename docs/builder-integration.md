@@ -127,7 +127,7 @@ Published on the events topic, one per collection and attempt:
 - What gets a signed, readable result a 400: a `collectionId` in the body that differs from the one in the path, or a
   field over the schema's bounds. Ids and `rulesVersion` match `^[A-Za-z0-9._:+-]+$` and are at most 64 characters;
   `contentHash`, `rule`, `check` and `reason` at most 256; `where` 1024; `docs` 2048; `message`, `fix` and `error`
-  10000; `visualSummary` 50000. A body over 5 MB gets a 413. A collection that is busy gets a 503, which the job posts
+  10000; `visualSummary` 50000; `curatorReasons` at most 50 per item, each `file` 1024. A body over 5 MB gets a 413. A collection that is busy gets a 503, which the job posts
   again. An unknown or deleted collection gets 204.
 
 ### Authenticating the callback
@@ -269,10 +269,11 @@ with its doubts and our own failures, stays between the validator and the curato
 | `thumbnail-honesty` | the warning that the thumbnail may not show the item |
 | `qr-code` | the warning that an image was not scanned |
 
-Each code, with its file, is sent once per item, at most 50 of them. An item with none of these has no `curatorReasons`: a `doubted` or `incomplete`
-one, a metadata field no check reads, a model that cannot be read, or parts that could not be listed. The site turns
-the codes into text and ignores the ones it does not know, so add a code there before relying on it. Deploy
-builder-server first: what it does with an item field it does not know is not part of its contract.
+Each code, with its file, is sent once per item. The job keeps the first 50, extra files last, and cuts a `file` to 1024
+characters: over either limit the Builder refuses the whole result. An item with none of these has no `curatorReasons`:
+a `doubted` or `incomplete` one, a metadata field no check reads, a model that cannot be read, or parts that could not be
+listed. The site turns the codes into text and ignores the ones it does not know, so add a code there before relying on
+it. Deploy builder-server first: until it knows the field it keeps it unchecked, as any unknown key in an item.
 
 A request without `collectionName` is not signed either, nor one whose renders and model call do not fit in what is left
 of the job's runtime: the result is then posted unsigned, with `needsCurator` (`incomplete` unless an item is `unjudged`).

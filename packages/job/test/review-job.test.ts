@@ -734,10 +734,13 @@ describe("the review job", () => {
     it("keeps the creator's reasons within what the Builder accepts", async () => {
       const longName = `${"n".repeat(1100)}.txt`;
       const extraFiles = Object.fromEntries([longName, ...Array.from({ length: 60 }, (_, n) => `notes-${n}.txt`)].map((name, n) => [name, new TextEncoder().encode(`note ${n}`)]));
-      const cluttered = await syntheticEntity(await syntheticZip({ extraFiles }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:9`);
+      const plain = await syntheticEntity(await syntheticZip({ extraFiles }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:9`);
+      const cluttered = { ...plain, metadata: { ...plain.metadata, rarity: "mythic" } };
       const { body } = await run([cluttered], [item(cluttered, ITEMS[0])], undefined, undefined, flakyReviewer({}));
-      assert.equal(body.items[0].curatorReasons?.length, 50);
-      assert.equal(Math.max(...body.items[0].curatorReasons!.map(({ file }) => file!.length)), 1024);
+      const told = body.items[0].curatorReasons!;
+      assert.equal(told.length, 50);
+      assert.deepEqual(told[0], { code: "item-image" }, "the extra files leave room for the other reasons");
+      assert.equal(Math.max(...told.slice(1).map(({ file }) => file!.length)), 1024);
     });
 
     it("cuts a long reason to what the Builder stores", async () => {

@@ -376,7 +376,10 @@ export function createReviewJob(components: ReviewJobComponents) {
     try {
       const unjudged = unjudgedParts(entityInput(item, files), result.findings);
       if (unjudged.length === 0) return undefined;
-      const told = curatorReasons(unjudged).slice(0, CURATOR_REASONS_MAX).map(({ code, file }) => ({ code, ...(file && { file: cutTo(CURATOR_REASON_FILE_MAX, file) }) }));
+      const reasons = curatorReasons(unjudged);
+      // extra files last: they come one per file, and enough of them would push the other reasons past the cap
+      const ordered = [...reasons.filter(({ code }) => code !== "extra-file"), ...reasons.filter(({ code }) => code === "extra-file")];
+      const told = ordered.slice(0, CURATOR_REASONS_MAX).map(({ code, file }) => ({ code, ...(file && { file: cutTo(CURATOR_REASON_FILE_MAX, file) }) }));
       return { needsCurator: needsCurator("unjudged", unjudged.map(({ reason }) => reason).join("; ")), ...(told.length > 0 && { curatorReasons: told }) };
     } catch (error) {
       return { needsCurator: needsCurator("unjudged", messageOf(error)) };
