@@ -95,6 +95,8 @@ describe("createNativeRenderer", () => {
       assert.match(jobs[1].params, /skinColor=00ff00/);
       // without a hair colour the renderer draws every hair-tinted material black
       assert.ok(jobs.every((job) => new URLSearchParams(job.params).get("hairColor") === manifest.rendering.hair));
+      assert.ok(jobs.every((job) => new URL(job.entity.data.representations[0].contents[0].url).protocol === "file:"));
+      assert.equal(fileURLToPath(jobs[0].entity.data.representations[0].contents[0].url).endsWith("male.glb"), true);
     });
   });
 
@@ -109,8 +111,6 @@ describe("createNativeRenderer", () => {
       await renderer.stop();
       const jobs = (await readFile(log, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
       assert.deepEqual(jobs.map((job) => new URLSearchParams(job.params).get("hairColor")), [manifest.rendering.hair, tint.hair]);
-      assert.ok(jobs.every((job) => new URL(job.entity.data.representations[0].contents[0].url).protocol === "file:"));
-      assert.equal(fileURLToPath(jobs[0].entity.data.representations[0].contents[0].url).endsWith("male.glb"), true);
     });
   });
 
