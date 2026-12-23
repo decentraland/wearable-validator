@@ -110,6 +110,7 @@ Assert against `manifest.*`, never against a literal copy of the number. `synthe
 ```sh
 cd packages/wearable-validator
 npm run gen:sources     # rewrites src/source-links.json (check → file:line on GitHub)
+npm run gen:docs-anchors   # only when `docs` links to a new page or section; needs network
 npm test                # your folder's tests plus the registry and source-link suites
 npm run typecheck
 npx tsx src/cli.ts checks | grep my-check
