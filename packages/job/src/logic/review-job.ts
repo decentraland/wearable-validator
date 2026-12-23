@@ -6,7 +6,7 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import type { ILoggerComponent } from "@well-known-components/interfaces";
-import { fileSizeLimit, fixes, manifest, registry, signingViews, uniqueBytesTotal, unjudgedParts, validate, type CaptureRecord, type Finding, type Input, type Result, type Reviewer } from "@dcl-regenesislabs/wearable-validator";
+import { curatorReasons, fileSizeLimit, fixes, manifest, registry, signingViews, uniqueBytesTotal, unjudgedParts, validate, type CaptureRecord, type CuratorReason, type Finding, type Input, type Result, type Reviewer } from "@dcl-regenesislabs/wearable-validator";
 import { CallbackRefused, type IBuilderComponent } from "../adapters/builder.js";
 import type { IRendererComponent } from "../adapters/renderer.js";
 import type { ISlackComponent, ItemSize } from "../adapters/slack.js";
@@ -62,7 +62,12 @@ export interface ItemResult {
   error?: string;
   /** Passed items of a passed collection only, with a signing secret: why a curator approves the collection instead of the signature. */
   needsCurator?: NeedsCurator;
+  /** With an `unjudged` one only: the part of it the creator is told. The Builder shows it to them, so no doubt or failure of ours goes here. */
+  curatorReasons?: CuratorReason[];
 }
+
+/** What a passed item adds to its result when it keeps the collection from being signed. */
+type WhyCurator = Required<Pick<ItemResult, "needsCurator">> & Pick<ItemResult, "curatorReasons">;
 
 export interface NeedsCurator {
   /** unjudged: a part no check judges · doubted: the listing review asked for a person · incomplete: the listing review did not finish. */
@@ -175,11 +180,15 @@ export function sizeOf(item: ReviewItem, files: Map<string, Uint8Array>): ItemSi
 // the Builder bounds the reason it stores
 const NEEDS_CURATOR_REASON_MAX = 1000;
 
-function needsCurator(kind: NeedsCurator["kind"], reason: string): NeedsCurator {
-  if (reason.length <= NEEDS_CURATOR_REASON_MAX) return { kind, reason };
-  const kept = reason.slice(0, NEEDS_CURATOR_REASON_MAX - 1).replace(/[\uD800-\uDBFF]$/, "");
-  return { kind, reason: `${kept}…` };
+// and the creator's reasons: past either bound it refuses the whole result
+const CURATOR_REASONS_MAX = 50;
+const CURATOR_REASON_FILE_MAX = 1024;
+
+function cutTo(max: number, text: string): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 }
+
+const needsCurator = (kind: NeedsCurator["kind"], reason: string): NeedsCurator => ({ kind, reason: cutTo(NEEDS_CURATOR_REASON_MAX, reason) });
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)) || "an error without a message";
 
@@ -363,12 +372,14 @@ export function createReviewJob(components: ReviewJobComponents) {
   }
 
   /** What rules out signing a passed item without rendering or asking the model: the parts no check judges. */
-  function whyUnjudged(item: ReviewItem, result: ItemResult, files: Map<string, Uint8Array>): NeedsCurator | undefined {
+  function whyUnjudged(item: ReviewItem, result: ItemResult, files: Map<string, Uint8Array>): WhyCurator | undefined {
     try {
       const unjudged = unjudgedParts(entityInput(item, files), result.findings);
-      return unjudged.length > 0 ? needsCurator("unjudged", unjudged.join("; ")) : undefined;
+      if (unjudged.length === 0) return undefined;
+      const told = curatorReasons(unjudged).slice(0, CURATOR_REASONS_MAX).map(({ code, file }) => ({ code, ...(file && { file: cutTo(CURATOR_REASON_FILE_MAX, file) }) }));
+      return { needsCurator: needsCurator("unjudged", unjudged.map(({ reason }) => reason).join("; ")), ...(told.length > 0 && { curatorReasons: told }) };
     } catch (error) {
-      return needsCurator("unjudged", messageOf(error));
+      return { needsCurator: needsCurator("unjudged", messageOf(error)) };
     }
   }
 
@@ -448,7 +459,7 @@ export function createReviewJob(components: ReviewJobComponents) {
       const items: ItemResult[] = [];
       const withheld = new Set<ItemResult>();
       const judgedItems: JudgedItem[] = [];
-      const needs = new Map<ItemResult, NeedsCurator>();
+      const needs = new Map<ItemResult, WhyCurator>();
       // a collection with an item that did not pass is never signed, so nothing more is judged
       let signable = Boolean(verdictSigningSecret);
       for (const item of request.items) {
@@ -476,15 +487,15 @@ export function createReviewJob(components: ReviewJobComponents) {
       }
       let body = collectionResult(request, items, withheld);
       if (verdictSigningSecret && signable && body.verdict === "passed") {
-        if (needs.size === 0 && !request.collectionName) needs.set(items[0], needsCurator("incomplete", "the request names no collection, and the marketplace shows its name"));
+        if (needs.size === 0 && !request.collectionName) needs.set(items[0], { needsCurator: needsCurator("incomplete", "the request names no collection, and the marketplace shows its name") });
         if (needs.size === 0) {
           const notCleared = await firstNotCleared(request.collectionName!, judgedItems);
-          if (notCleared) needs.set(notCleared.result, notCleared.needs);
+          if (notCleared) needs.set(notCleared.result, { needsCurator: notCleared.needs });
         }
         if (needs.size > 0) {
-          const [[first, why]] = needs;
+          const [[first, { needsCurator: why }]] = needs;
           log.warn("a pass of this collection will not be signed", { collection: request.collectionId, items: needs.size, item: first.itemId, kind: why.kind, reason: why.reason });
-          body = { ...body, items: items.map((result) => (needs.has(result) ? { ...result, needsCurator: needs.get(result) } : result)) };
+          body = { ...body, items: items.map((result) => ({ ...result, ...needs.get(result) })) };
         } else body.attestation = attest(verdictSigningSecret, body, request.collectionName!);
       }
       if (run) await slack.collectionFinished(run.message, request, body, Date.now() - started);

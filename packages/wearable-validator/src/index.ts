@@ -1,7 +1,7 @@
 export { validate } from "./validate.js";
 export { loadInput, unpackZip, inputTooLarge, assertItemPath, InputLimitError, type LoadedInput, type UnpackedZip } from "./loader.js";
 export { digest, digestJson, plannedCaptures } from "./logic/captures.js";
-export { unjudgedParts } from "./logic/unjudged.js";
+export { curatorReasons, unjudgedParts, type CuratorReason, type CuratorReasonCode, type UnjudgedPart } from "./logic/unjudged.js";
 export { signingViews, SIGNING_IMAGES_PER_CALL, type SigningViews } from "./logic/signing-views.js";
 export { checks, registry, resolveCheck, explanations, fixes, details, docsUrl } from "./registry.js";
 export { sourceLinks } from "./source-links.js";
