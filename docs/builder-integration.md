@@ -269,7 +269,7 @@ with its doubts and our own failures, stays between the validator and the curato
 | `thumbnail-honesty` | the warning that the thumbnail may not show the item |
 | `qr-code` | the warning that an image was not scanned |
 
-Each is sent once per item, at most 50. An item with none of these has no `curatorReasons`: a `doubted` or `incomplete`
+Each code, with its file, is sent once per item, at most 50 of them. An item with none of these has no `curatorReasons`: a `doubted` or `incomplete`
 one, a metadata field no check reads, a model that cannot be read, or parts that could not be listed. The site turns
 the codes into text and ignores the ones it does not know, so add a code there before relying on it. Deploy
 builder-server first: what it does with an item field it does not know is not part of its contract.

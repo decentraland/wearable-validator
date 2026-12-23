@@ -138,7 +138,6 @@ describe("curatorReasons", () => {
   it("keeps to itself what the creator can do nothing with", () => {
     assert.deepEqual(toldOf({ ...wearable, metadata: { ...wearable.metadata, menuBarIcon: "x.png" } }, []), []);
     assert.deepEqual(toldOf({ ...wearable, files: new Map(wearable.files).set("model.glb", bytes) }, []), []);
-    assert.deepEqual(toldOf({ ...wearable, files: new Map(wearable.files).set("thumbnail.png", pngBytes(manifest.signing.maxImageEdge + 1, 8)) }, []).map(({ code }) => code), ["item-image"]);
   });
 });
 

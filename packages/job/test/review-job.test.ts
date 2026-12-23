@@ -732,10 +732,12 @@ describe("the review job", () => {
     });
 
     it("keeps the creator's reasons within what the Builder accepts", async () => {
-      const extraFiles = Object.fromEntries(Array.from({ length: 60 }, (_, n) => [`notes-${n}.txt`, new TextEncoder().encode(`note ${n}`)]));
+      const longName = `${"n".repeat(1100)}.txt`;
+      const extraFiles = Object.fromEntries([longName, ...Array.from({ length: 60 }, (_, n) => `notes-${n}.txt`)].map((name, n) => [name, new TextEncoder().encode(`note ${n}`)]));
       const cluttered = await syntheticEntity(await syntheticZip({ extraFiles }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:9`);
       const { body } = await run([cluttered], [item(cluttered, ITEMS[0])], undefined, undefined, flakyReviewer({}));
       assert.equal(body.items[0].curatorReasons?.length, 50);
+      assert.equal(Math.max(...body.items[0].curatorReasons!.map(({ file }) => file!.length)), 1024);
     });
 
     it("cuts a long reason to what the Builder stores", async () => {

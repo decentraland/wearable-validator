@@ -110,7 +110,7 @@ export function unjudgedParts(input: { files: Map<string, Uint8Array>; metadata:
   for (const [name, bytes, code] of [["thumbnail", thumbnail, "thumbnail-format"], ["rarity image", image, "item-image"]] as const) {
     const chunks = bytes && !isAnimatedPng(bytes) ? unjudgedChunks(bytes) : [];
     if (chunks.length > 0) add(`the ${name} holds ${chunks.join(", ")}, which can change how a browser shows it`, { code });
-    if (bytes && !fitsModel(bytes)) add(`the ${name} is larger than the ${manifest.signing.maxImageEdge} pixels the model reads in full`, bytes === image ? { code } : undefined);
+    if (bytes && !fitsModel(bytes)) add(`the ${name} is larger than the ${manifest.signing.maxImageEdge} pixels the model reads in full`, { code });
   }
   if (thumbnail && image && !showsOnlyThumbnail(image, thumbnail, String(metadata.rarity))) add(`the rarity image "${imagePath}" is not the thumbnail over its rarity's background`, { code: "item-image" });
 
