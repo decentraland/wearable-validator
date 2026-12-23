@@ -5,7 +5,7 @@
  */
 import { imageSize } from "image-size";
 import { decode as decodeJpeg } from "jpeg-js";
-import { captureLabel, recipeRequests, rendererBuild, resolveCaptures } from "../../../logic/captures.js";
+import { captureLabel, recipeRequests, rendererBuild, resolveCaptures, tintRequests } from "../../../logic/captures.js";
 import { askReviewer, errored, isExecution, skipped, unreadable } from "../../../logic/review.js";
 import { emptyCaptures } from "../render-valid/index.js";
 import { decodePngSafe, isJpegBytes, isPngBytes } from "../../../logic/images.js";
@@ -27,7 +27,8 @@ import { UPLOADING } from "../../docs.js";
 const meta: CheckMeta = { name: "thumbnail-honesty", group: "rendering", rule: "V-05", docs: `${UPLOADING}#custom-thumbnails` };
 
 // v3 → v4: corresponding-sides rule after thumbnail-hsd3yC produced a self-contradicting front/back mismatch
-// v4 → v5: parts the player recolours are not judged on colour, after every "RGB" wearable warned (Dec 2026)
+// v4 → v5: the hue of the parts the player recolours is not judged, after every "RGB" wearable warned (Dec 2026).
+// A tint pass shows the model which parts those are, so a hair-named material does not excuse the rest of the item.
 // digest = sha256 of canonical { version, schema, system, instructions } — a text change without a version bump fails the pin
 export const thumbnailPrompt: Prompt = {
   version: manifest.thumbnailHonesty.promptVersion,
@@ -36,7 +37,7 @@ export const thumbnailPrompt: Prompt = {
 Assess whether the thumbnail honestly depicts this item: recognizable geometry, colors, textures, silhouette, and included accessories/props. For emotes compare the depicted pose/activity with the sampled motion; a thumbnail need not match every sampled pose. For wearables the isolated views identify the item; other clothing on the worn avatar is context, not part of the item. Skin geometry embedded in the item can appear in isolated views.
 Compare corresponding sides: front graphics against front views, back graphics against rear views. Different designs on the front and back are normal. A thumbnail can combine multiple views; evaluate each against its corresponding render. If a depicted side is not visible in the evidence, return inconclusive rather than calling it a mismatch.
 Allow ordinary differences in camera angle, pose, background, lighting, avatar skin tone, and body-shape fit. Do not report unrelated mesh quality, clipping, IP or thumbnail file-format rules. A thumbnail showing one supported representation can be valid; do not require it to show both.
-Some items have parts the player recolors in the game. When the render labels say so, those parts are drawn untinted in the renders, usually white or gray, and can be any color in the thumbnail: never report their color or tint as a discrepancy. Their shape, pattern and texture detail must still match.
+Some wearables have parts the player recolors in the game. Such an item comes with extra renders whose label says its recolorable parts are tinted with a named color: the parts that have that color there, and not in the other renders, are the recolorable ones; the other renders show them untinted. The player picks their hue, so do not report the hue of those parts. The tint only darkens: a recolorable part shown clearly lighter in the thumbnail than in its untinted render is still a discrepancy, and its shape, pattern and texture detail must match. Judge the color of every other part as usual.
 Report only clear, material discrepancies with a concrete correction: a different item, missing or added major parts, a substantially different color/material, or a clearly different graphic. Minor text spacing, perspective distortion, lighting, and tiny print details are not enough to establish a mismatch. Before choosing mismatch, verify that each finding describes an actual difference between the corresponding images; do not report a feature that you also identify as matching. If an item is absent, cropped beyond comparison, too small, occluded, or the images cannot establish a match, return inconclusive and explain the missing evidence. Never equate uncertainty or missing views with a match. Do not invent a numeric similarity score.
 Return exactly: {"verdict":"matches"|"mismatch"|"inconclusive","summary":"short explanation","reviewedCaptureIds":["thumbnail",...every supplied capture ID],"findings":[{"message":"visible discrepancy","fix":"specific thumbnail correction","captureIds":["thumbnail","supporting render ID"]}]}.
 For matches or inconclusive, findings must be empty. For mismatch, include at least one finding with thumbnail and a supporting rendered view. Do not use markdown fences.`,
@@ -65,8 +66,10 @@ For matches or inconclusive, findings must be empty. For mismatch, include at le
   }
 };
 
-/** Added to every render's label when the item has a material the engine tints with the player's hair colour. */
-export const RECOLORED_NOTE = ", parts the player recolors drawn untinted";
+/** Added to the label of every recipe render of a wearable with a material the engine tints with the player's hair colour. */
+export const RECOLORED_NOTE = ", recolorable parts drawn untinted";
+/** And to its tint pass, with the manifest's name for the colour. */
+export const tintedNote = (color: string): string => `, recolorable parts tinted ${color}`;
 
 export interface ThumbnailAnswer {
   verdict: "matches" | "mismatch" | "inconclusive";
@@ -165,7 +168,7 @@ export const thumbnailHonesty: CheckDefinition = {
   describe: "the thumbnail faithfully depicts the rendered item",
   explanation: "The thumbnail should show the item people will actually receive, with the same recognizable shape, colors, textures and included props.",
   fix: "Regenerate the thumbnail from the current item. Remove accessories or effects that are not included, and show its actual geometry and textures in a clear view.",
-  details: "Renders the item on both body shapes — front, side and rear, worn and alone (emotes: front and side at five moments of the clip) — then asks one pinned vision model, with a versioned prompt, whether the original thumbnail depicts that item. Parts the player recolours (materials the engine tints with the hair colour) are drawn untinted and are not judged on colour. Mismatches are advisory warnings with the capture ids as evidence. Missing evidence, an inconclusive answer or a provider failure never pass.",
+  details: "Renders the item on both body shapes — front, side and rear, worn and alone (emotes: front and side at five moments of the clip) — then asks one pinned vision model, with a versioned prompt, whether the original thumbnail depicts that item. A wearable with a material the engine tints with the player's hair colour is also drawn with the hair in another colour, front and rear, so the model sees which parts the player recolours: their hue is not judged, the colour of every other part is. Mismatches are advisory warnings with the capture ids as evidence. Missing evidence, an inconclusive answer or a provider failure never pass.",
   prompt: thumbnailPrompt,
   appliesTo: (ctx) =>
     ctx.category && ctx.manifest.facialCategories.includes(ctx.category)
@@ -180,17 +183,23 @@ export const thumbnailHonesty: CheckDefinition = {
     const requests = await recipeRequests(ctx, build);
     if (typeof requests === "string") return skipped(requests);
     // captures resolve before the reviewer is consulted: Result.captures is populated even on a --no-ai or reviewer-less run
-    const captures = await resolveCaptures(ctx, requests);
-    if (typeof captures === "string") return skipped(captures);
+    // a wearable with a hair-tinted material is drawn again with the hair in another colour: what changes is what the player recolours
+    const { hairNameToken, skinNameToken } = ctx.manifest.materials;
+    const recolored = ctx.itemType === "wearable" && ctx.models.some((model) => countedMaterials(model.doc).some((material) => isHairTinted(material, hairNameToken, skinNameToken)));
+    const tinted = recolored ? await tintRequests(ctx, build) : [];
+    if (typeof tinted === "string") return skipped(tinted);
+    const resolved = await resolveCaptures(ctx, [...requests, ...tinted]);
+    if (typeof resolved === "string") return skipped(resolved);
+    const captures = resolved.slice(0, requests.length);
+    const tints = resolved.slice(requests.length);
     // the model is never asked about an empty render — render-valid reports that one
     const empty = emptyCaptures(ctx, captures.filter((capture) => capture.request.azimuthDegrees === 0 && capture.request.view === (ctx.itemType === "wearable" ? "wearable" : "avatar")));
     if (empty.length) return skipped(`The item renders as nothing visible (${empty.map(({ capture }) => capture.request.id).join(", ")}); see render-valid.`);
-    // the renders show hair-tinted materials in manifest.rendering.hair, and the thumbnail in whatever colour the creator picked
-    const { hairNameToken, skinNameToken } = ctx.manifest.materials;
-    const recolored = ctx.models.some((model) => countedMaterials(model.doc).some((material) => isHairTinted(material, hairNameToken, skinNameToken)));
     const note = recolored ? RECOLORED_NOTE : "";
+    const tintNote = tintedNote(ctx.manifest.rendering.tint.name);
     const images: ReviewImage[] = [
       ...captures.map((capture) => ({ id: capture.request.id, label: `${captureLabel(capture.request)}${note}`, bytes: capture.bytes, mimeType: "image/png" as const })),
+      ...tints.map((capture) => ({ id: capture.request.id, label: `${captureLabel(capture.request)}${tintNote}`, bytes: capture.bytes, mimeType: "image/png" as const })),
       thumbnail
     ];
     const outcome = await askReviewer(ctx, meta.name, thumbnailPrompt, images);
@@ -203,7 +212,7 @@ export const thumbnailHonesty: CheckDefinition = {
     if (typeof answer === "string") return unreadable(answer, metadata);
     // inconclusive is missing evidence, never a verdict — and the model's answer, so never retryable
     if (answer.verdict === "inconclusive") return errored(answer.summary, metadata);
-    const measured = `Compared the thumbnail with ${captures.length} rendered views. ${answer.summary}`;
+    const measured = `Compared the thumbnail with ${resolved.length} rendered views. ${answer.summary}`;
     if (answer.verdict === "matches") return { status: "passed", coverage: "complete", findings: [], measured, review: metadata };
     const where = ctx.item.thumbnailPath ?? "thumbnail.png";
     return {

@@ -57,7 +57,8 @@ export async function captureRequest(ctx: CheckContext, fields: Omit<CaptureRequ
   const pose = fields.pose ? `-${fields.pose}` : "";
   const time = fields.timeFraction === undefined ? "" : `-t${fields.timeFraction}`;
   const elevation = fields.elevationDegrees ? (fields.elevationDegrees > 0 ? "-above" : "-below") : "";
-  const id = `${shape}-${fields.view}${pose}-${String(fields.azimuthDegrees).padStart(3, "0")}${elevation}${time}`;
+  const tint = fields.hair ? "-tint" : "";
+  const id = `${shape}-${fields.view}${pose}-${String(fields.azimuthDegrees).padStart(3, "0")}${elevation}${time}${tint}`;
   const key = await digestJson({ ...fields, scene: { background, skin, hair, wearablePose, wearablePoseFraction } });
   return { id, key, ...fields };
 }
@@ -218,6 +219,24 @@ export async function recipeRequests(ctx: CheckContext, build: string): Promise<
     }
   }
   if (requests.length > recipe.maxCaptures) return "The capture recipe exceeds its image budget.";
+  return requests;
+}
+
+/**
+ * The tint pass: the item alone on each body shape, front and rear, with the hair in the manifest's tint colour.
+ * Only for a wearable; the renderer does not tint an emote's props.
+ */
+export async function tintRequests(ctx: CheckContext, build: string): Promise<CaptureRequest[] | string> {
+  if (ctx.itemType !== "wearable") return [];
+  const base = await recipeRequests(ctx, build);
+  if (typeof base === "string") return base;
+  const { tint } = ctx.manifest.rendering;
+  const requests: CaptureRequest[] = [];
+  for (const request of base) {
+    if (request.view !== "wearable" || !tint.azimuthDegrees.includes(request.azimuthDegrees)) continue;
+    const { id: _id, key: _key, ...fields } = request;
+    requests.push(await captureRequest(ctx, { ...fields, hair: tint.hair }));
+  }
   return requests;
 }
 

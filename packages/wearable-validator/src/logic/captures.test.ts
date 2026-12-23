@@ -70,8 +70,16 @@ describe("captures", () => {
     assert.equal((await request(ctx, { bodyShape: FEMALE, view: "wearable", azimuthDegrees: 90, timeFraction: 0.5 })).id, "BaseFemale-wearable-090-t0.5");
     assert.equal(front.key, (await request(ctx)).key);
     assert.notEqual(front.key, (await request(ctx, { azimuthDegrees: 90 })).key);
-    const scene = { ...manifest.rendering, background: "000000" };
-    assert.notEqual(front.key, (await request(context({ manifest: { ...manifest, rendering: scene } }))).key);
+    // every scene setting changes what is drawn, so each is part of the key: a still drawn with another one is never reused
+    const changes = { background: "000000", skin: "000000", hair: "000000", wearablePose: "other", wearablePoseFraction: 0.5 };
+    for (const [field, value] of Object.entries(changes)) {
+      const scene = { ...manifest.rendering, [field]: value };
+      assert.notEqual(front.key, (await request(context({ manifest: { ...manifest, rendering: scene } }))).key, field);
+    }
+    // a view drawn with its own hair colour is another still, with another file name
+    const tinted = await request(ctx, { view: "wearable", hair: manifest.rendering.tint.hair });
+    assert.equal(tinted.id, "BaseMale-wearable-000-tint");
+    assert.notEqual(tinted.key, (await request(ctx, { view: "wearable" })).key);
   });
 
   it("validCapture rejects the wrong size, sha, format or request", async () => {

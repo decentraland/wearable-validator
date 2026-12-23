@@ -472,7 +472,7 @@ export function createReviewJob(components: ReviewJobComponents) {
         if (unjudged) needs.set(result, unjudged);
         // one item is enough to leave the collection unsigned, so the listing review keeps nothing for the others
         if (needs.size > 0) judgedItems.length = 0;
-        else if (request.collectionName) judgedItems.push({ item, result, files, captures: captures.filter(({ request: view }) => !view.skin) });
+        else if (request.collectionName) judgedItems.push({ item, result, files, captures: captures.filter(({ request: view }) => !view.skin && !view.hair) });
       }
       let body = collectionResult(request, items, withheld);
       if (verdictSigningSecret && signable && body.verdict === "passed") {

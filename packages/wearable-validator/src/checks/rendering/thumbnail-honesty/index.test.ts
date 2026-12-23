@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { validate } from "../../../validate.js";
 import { digest, digestJson } from "../../../logic/captures.js";
-import { parseThumbnailAnswer, RECOLORED_NOTE, thumbnailPrompt } from "./index.js";
+import { parseThumbnailAnswer, RECOLORED_NOTE, thumbnailPrompt, tintedNote } from "./index.js";
 import { manifest } from "../../../manifest/index.js";
 import { registry } from "../../../registry.js";
 import type { Renderer, Reviewer, ReviewRequest, ReviewResult } from "../../../types.js";
@@ -179,16 +179,39 @@ describe("thumbnail-honesty captures", () => {
 });
 
 describe("thumbnail-honesty recolored parts", () => {
-  it("tells the reviewer, on every render and not on the thumbnail, when a material takes the player's hair colour", async () => {
+  const { tint } = manifest.rendering;
+  const tintNote = tintedNote(tint.name);
+
+  it("draws a wearable with a hair-tinted material again in the tint colour, and labels both sets of renders", async () => {
     // the engine tints any material that is not skin and has "hair" anywhere in its name, whatever the item's category
     for (const materialName of ["Lace_Hair_MAT", "RGB_hair", "HAIR.001", "Chair_Seat"]) {
       const mock = services();
-      await validate(await syntheticZip({ glb: await syntheticGlb({ materialName }) }), { ...CHECK, services: mock });
+      const result = await validate(await syntheticZip({ glb: await syntheticGlb({ materialName }) }), { ...CHECK, services: mock });
       const [request] = mock.reviews;
+      const tinted = request.images.slice(12, -1);
       assert.equal(request.images[0].label, `BaseMale: avatar, azimuth 0 degrees${RECOLORED_NOTE}`, materialName);
-      assert.ok(request.images.slice(0, -1).every((image) => image.label.endsWith(RECOLORED_NOTE)), materialName);
+      assert.ok(request.images.slice(0, 12).every((image) => image.label.endsWith(RECOLORED_NOTE)), materialName);
+      assert.deepEqual(tinted.map((image) => image.id), ["BaseMale-wearable-000-tint", "BaseMale-wearable-180-tint", "BaseFemale-wearable-000-tint", "BaseFemale-wearable-180-tint"], materialName);
+      assert.equal(tinted[0].label, `BaseMale: wearable, azimuth 0 degrees${tintNote}`, materialName);
       assert.equal(request.images.at(-1)?.label, "Original item thumbnail", materialName);
+      // one renderer call draws both sets, and the tint pass asks for the tint colour and nothing else
+      assert.deepEqual(mock.rendered, [16], materialName);
+      const hairs = result.captures.map((capture) => capture.request.hair);
+      assert.deepEqual([hairs.filter((hair) => hair === undefined).length, hairs.filter((hair) => hair === tint.hair).length], [12, 4], materialName);
+      assert.equal(result.checks[0].measured, "Compared the thumbnail with 16 rendered views. The thumbnail depicts the same item.", materialName);
     }
+  });
+
+  it("a small hair-named decoy on an untinted item still gets the tint pass, which is what shows the rest is not recolorable", async () => {
+    const glb = await syntheticGlb({ materialName: "Jacket_MAT", extraMaterialDefs: [{ name: "x_hair" }] });
+    const mock = services();
+    await validate(await syntheticZip({ glb }), { ...CHECK, services: mock });
+    const labels = mock.reviews[0].images.map((image) => image.label);
+    assert.equal(labels.filter((label) => label.endsWith(tintNote)).length, 4);
+    // nothing in a label or the prompt says the whole item is exempt
+    assert.ok(labels.every((label) => !/any color/i.test(label)));
+    assert.doesNotMatch(thumbnailPrompt.instructions, /any color/i);
+    assert.match(thumbnailPrompt.instructions, /Judge the color of every other part as usual/);
   });
 
   it("says nothing for an item without one, or when the name is the skin's", async () => {
@@ -196,13 +219,33 @@ describe("thumbnail-honesty recolored parts", () => {
     for (const materialName of ["Wearable_MAT", "AvatarSkin_MAT", "HairSkin_MAT"]) {
       const mock = services();
       await validate(await syntheticZip({ glb: await syntheticGlb({ materialName }) }), { ...CHECK, services: mock });
+      assert.equal(mock.reviews[0].images.length, 13, materialName);
       assert.equal(mock.reviews[0].images[0].label, "BaseMale: avatar, azimuth 0 degrees", materialName);
     }
   });
 
-  it("the prompt says what the note means", () => {
-    assert.match(thumbnailPrompt.instructions, /parts the player recolors/);
-    assert.match(RECOLORED_NOTE, /parts the player recolors/);
+  it("says nothing for an emote: the renderer does not tint its props", async () => {
+    const mock = services();
+    const input = await syntheticZip({
+      kind: "emote",
+      // "Chair_MAT" has "hair" in it, and a prop keeps its authored colour
+      glb: await syntheticGlb({ materialName: "Chair_MAT", animation: { name: "Pose_Avatar", seconds: 2 } }),
+      manifest: {
+        name: "Test Emote", description: "synthetic", rarity: "common", category: "fun", play_mode: "simple",
+        representations: [{ bodyShapes: manifest.rendering.bodyShapes, mainFile: "model.glb", contents: ["model.glb"] }]
+      }
+    });
+    await validate(input, { ...CHECK, services: mock });
+    const labels = mock.reviews[0].images.map((image) => image.label);
+    assert.equal(labels.length, 21);
+    assert.ok(labels.every((label) => !label.endsWith(RECOLORED_NOTE) && !label.endsWith(tintNote)));
+  });
+
+  it("the prompt says what the labels mean", () => {
+    assert.match(thumbnailPrompt.instructions, /recolorable parts are tinted with a named color/);
+    assert.match(thumbnailPrompt.instructions, /clearly lighter/);
+    assert.match(RECOLORED_NOTE, /recolorable parts/);
+    assert.match(tintNote, /recolorable parts tinted magenta/);
   });
 });
 
@@ -313,7 +356,7 @@ describe("thumbnail-honesty prompt", () => {
   it("is pinned by digest — bump manifest.thumbnailHonesty.promptVersion with any text change", async () => {
     // 2026-09-10 v3 → v4: corresponding-sides rule after tools/artifacts/thumbnail-hsd3yC false mismatch
     // 2026-12-23 v4 → v5: parts the player recolours are not judged on colour, after every "RGB" wearable warned
-    assert.equal(await digestJson(thumbnailPrompt), "b3c87b5b8982c70c8a8645dc3cf18332e32c84ebcf03f8ae0788e8ca30e885a6");
+    assert.equal(await digestJson(thumbnailPrompt), "6c562b1a1fec3e02adafb228df648663307b58807b6acda7894342df58febafa");
     assert.equal(thumbnailPrompt.version, 5);
   });
 

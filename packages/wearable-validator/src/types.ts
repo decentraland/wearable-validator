@@ -226,6 +226,8 @@ export interface CaptureRequest {
   timeFraction?: number;
   /** Avatar skin colour (hex, no #) for this view; unset = the manifest scene skin. Chroma green makes skin through cloth unmistakable. */
   skin?: string;
+  /** Avatar hair colour (hex, no #) for this view; unset = the manifest scene hair. Another colour shows which parts the engine tints. */
+  hair?: string;
   size: number;
 }
 

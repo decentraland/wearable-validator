@@ -166,6 +166,12 @@ export interface Manifest {
      * own default is black, which draws those materials solid black. White draws them with their texture as authored.
      */
     hair: string;
+    /**
+     * Thumbnail honesty's extra views of a wearable with a hair-tinted material: the item alone, at these azimuths,
+     * with the hair in a colour no item is likely to have. What turns that colour is what the player recolours, so
+     * the reviewer can leave its hue alone and still judge the colour of every other part. `name` is how the labels call it.
+     */
+    tint: { hair: string; name: string; azimuthDegrees: number[] };
     wearablePose: string; wearablePoseFraction: number;
     /** One render server job's deadline. */
     loadTimeoutMs: number;
