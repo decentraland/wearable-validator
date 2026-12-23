@@ -79,7 +79,7 @@ Twelve files carry the phase (5 with logic, 5 tests, 1 launcher pair, 1 doc). Ev
 "rendering": {                      // the renderer, shared by every visual rule — read by native.ts and captures.captureRequest
   "imageSizePx": 512,
   "bodyShapes": ["urn:decentraland:off-chain:base-avatars:BaseMale", "urn:decentraland:off-chain:base-avatars:BaseFemale"],
-  "background": "444444", "skin": "e8b89a",
+  "background": "444444", "skin": "e8b89a", "hair": "ffffff",
   "wearablePose": "fist-pump", "wearablePoseFraction": 0,                 // part of every capture key (scene)
   "loadTimeoutMs": 180000,                                                  // one render server job's deadline
   "maxCaptureBytes": 8388608
@@ -134,7 +134,7 @@ AI (`packages/wearable-validator/src/adapters/ai.ts` unless noted):
 | `complete()` options; `onPayload` json_schema; no tools; last-image cache breakpoint; SSE | `review()`, `reviewMessages()`, `configurePayload()` | `// output_config.format json_schema, no tools, maxRetries 0; cache "short" strips every cache_control and marks the LAST image so the prefix is the shared images and the suffix the rule text` |
 | Budget pre/post | `estimateTokens()`, `parseResponse()` | `// ceil(chars/3) + Σ ceil(w·h/750) ≤ maxInputTokens, 1..maxImages; after the call input+cacheRead+cacheWrite ≤ maxInputTokens` |
 | Response gates + metadata + redaction | `parseResponse()`, `failureText()` | `// ok only when stopReason "stop", rawStopReason ≠ "refusal", no toolCall blocks, JSON parses; metadata (usage, stopReason, raw text) survives every failure; sk-* and Bearer redacted; 401/429/404 mapped` |
-| Model pin, prompt v4, digest `9df22b60…` | `manifest.ai.model`, `manifest.thumbnailHonesty.promptVersion`, test pin | `// digest = sha256 of canonical { version, schema, system, instructions } — a text change without a version bump fails the pin` |
+| Model pin, prompt v5, digest `b3c87b5b…` | `manifest.ai.model`, `manifest.thumbnailHonesty.promptVersion`, test pin | `// digest = sha256 of canonical { version, schema, system, instructions } — a text change without a version bump fails the pin` |
 | Prompt content that fixed real failures | `thumbnailPrompt` literal header | `// v3 → v4: corresponding-sides rule after thumbnail-hsd3yC produced a self-contradicting front/back mismatch` |
 | Schema + parse rules → status mapping | `parseThumbnailAnswer()`, `run()` | `// reviewedCaptureIds must be exactly the supplied ids; each finding cites thumbnail + ≥1 render; mismatch ⇔ findings non-empty; inconclusive → errored + coverage missing` |
 | OAuth credential | `packages/wearable-validator/src/adapters/ai.ts` · `setupTokenCredentials()` | `// a claude setup-token lives about a year and is itself the bearer, not a refresh token` |

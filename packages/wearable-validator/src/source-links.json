@@ -169,7 +169,7 @@
   },
   "thumbnail-honesty": {
     "file": "src/checks/rendering/thumbnail-honesty/index.ts",
-    "line": 26
+    "line": 27
   },
   "visual-quality": {
     "file": "src/checks/rendering/visual-quality/index.ts",

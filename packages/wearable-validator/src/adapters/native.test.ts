@@ -93,6 +93,8 @@ describe("createNativeRenderer", () => {
         ["male", "wearable", undefined, [0], undefined]
       ]);
       assert.match(jobs[1].params, /skinColor=00ff00/);
+      // without a hair colour the renderer draws every hair-tinted material black
+      assert.ok(jobs.every((job) => new URLSearchParams(job.params).get("hairColor") === manifest.rendering.hair));
       assert.ok(jobs.every((job) => new URL(job.entity.data.representations[0].contents[0].url).protocol === "file:"));
       assert.equal(fileURLToPath(jobs[0].entity.data.representations[0].contents[0].url).endsWith("male.glb"), true);
     });

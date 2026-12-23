@@ -39,10 +39,12 @@ export interface Manifest {
   /**
    * avatarSkinMat is the name creators should use. skinNameToken is what the engine looks for: any material whose name
    * contains it (any case) is tinted as skin, so those are the ones left out of the material and texture counts.
+   * hairNameToken is the engine's second test: a material that is not skin and whose name contains it (any case) is
+   * tinted with the player's hair colour. Creators use it on any item to let players recolour it ("RGB" wearables).
    * extraWithEmissionOrAlpha: materials allowed on top of `default` when the model uses emission or transparency, which
    * need a material of their own (curators' decision, Nov 2026). It does not apply to skins, which already get `skin`.
    */
-  materials: { default: number; extraWithEmissionOrAlpha: number; skin: number; avatarSkinMat: string; skinNameToken: string; forbiddenMeshNamePatterns: string[] };
+  materials: { default: number; extraWithEmissionOrAlpha: number; skin: number; avatarSkinMat: string; skinNameToken: string; hairNameToken: string; forbiddenMeshNamePatterns: string[] };
   facialCategories: string[];
   fileSize: {
     wearableBytes: number; skinBytes: number; emoteBytes: number;
@@ -159,6 +161,11 @@ export interface Manifest {
       categoryPoses: Record<string, string>;
     };
     background: string; skin: string;
+    /**
+     * The avatar's hair colour (hex, no #). The engine multiplies every hair-tinted material by it, and the renderer's
+     * own default is black, which draws those materials solid black. White draws them with their texture as authored.
+     */
+    hair: string;
     wearablePose: string; wearablePoseFraction: number;
     /** One render server job's deadline. */
     loadTimeoutMs: number;

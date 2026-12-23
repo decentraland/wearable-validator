@@ -13,6 +13,15 @@ export function isSkinMaterial(material: Material, token: string): boolean {
   return token !== "" && material.getName().toLowerCase().includes(token.toLowerCase());
 }
 
+/**
+ * Whether the engine tints a material with the player's hair colour: it is not skin and its name contains the token
+ * ("hair", any case). The explorer tests skin first, so "HairSkin_MAT" is skin. Any item can carry one, not only hair:
+ * it is how creators make a wearable the player recolours.
+ */
+export function isHairTinted(material: Material, hairToken: string, skinToken: string): boolean {
+  return hairToken !== "" && !isSkinMaterial(material, skinToken) && material.getName().toLowerCase().includes(hairToken.toLowerCase());
+}
+
 /** Materials that count toward limits: used by primitives of meshes on non-collider nodes. */
 export function countedMaterials(doc: Document): Material[] {
   const set = new Set<Material>();
