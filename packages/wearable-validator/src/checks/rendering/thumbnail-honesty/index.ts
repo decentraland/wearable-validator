@@ -5,11 +5,10 @@
  */
 import { imageSize } from "image-size";
 import { decode as decodeJpeg } from "jpeg-js";
-import { captureLabel, recipeRequests, rendererBuild, resolveCaptures, tintRequests } from "../../../logic/captures.js";
+import { captureLabel, hasRecoloredParts, recipeRequests, rendererBuild, resolveCaptures, tintRequests } from "../../../logic/captures.js";
 import { askReviewer, errored, isExecution, skipped, unreadable } from "../../../logic/review.js";
 import { emptyCaptures } from "../render-valid/index.js";
 import { decodePngSafe, isJpegBytes, isPngBytes } from "../../../logic/images.js";
-import { countedMaterials, isHairTinted } from "../../../logic/materials.js";
 import { manifest } from "../../../manifest/index.js";
 import {
   finding,
@@ -37,7 +36,7 @@ export const thumbnailPrompt: Prompt = {
 Assess whether the thumbnail honestly depicts this item: recognizable geometry, colors, textures, silhouette, and included accessories/props. For emotes compare the depicted pose/activity with the sampled motion; a thumbnail need not match every sampled pose. For wearables the isolated views identify the item; other clothing on the worn avatar is context, not part of the item. Skin geometry embedded in the item can appear in isolated views.
 Compare corresponding sides: front graphics against front views, back graphics against rear views. Different designs on the front and back are normal. A thumbnail can combine multiple views; evaluate each against its corresponding render. If a depicted side is not visible in the evidence, return inconclusive rather than calling it a mismatch.
 Allow ordinary differences in camera angle, pose, background, lighting, avatar skin tone, and body-shape fit. Do not report unrelated mesh quality, clipping, IP or thumbnail file-format rules. A thumbnail showing one supported representation can be valid; do not require it to show both.
-Some wearables have parts the player recolors in the game. Such an item comes with extra renders whose label says its recolorable parts are tinted with a named color: the parts that have that color there, and not in the other renders, are the recolorable ones; the other renders show them untinted. The player picks their hue, so do not report the hue of those parts. The tint only darkens: a recolorable part shown clearly lighter in the thumbnail than in its untinted render is still a discrepancy, and its shape, pattern and texture detail must match. Judge the color of every other part as usual.
+Some wearables have parts the player recolors in the game. Such an item comes with extra renders whose label says its recolorable parts are tinted with a named color: the parts that have that color there, and not in the other renders, are the recolorable ones; the other renders show them untinted. The player picks their hue, so do not report the hue of those parts. The tint only darkens, and cannot add a color the untinted part lacks: a part that is already strongly colored there can only keep or darken that color, so a recolorable part shown clearly lighter in the thumbnail than in its untinted render, or in a color its untinted render could not darken into, is still a discrepancy. Its shape, pattern and texture detail must match. A part that only takes a faint cast of the named color is not recolorable. Judge the color of every other part as usual.
 Report only clear, material discrepancies with a concrete correction: a different item, missing or added major parts, a substantially different color/material, or a clearly different graphic. Minor text spacing, perspective distortion, lighting, and tiny print details are not enough to establish a mismatch. Before choosing mismatch, verify that each finding describes an actual difference between the corresponding images; do not report a feature that you also identify as matching. If an item is absent, cropped beyond comparison, too small, occluded, or the images cannot establish a match, return inconclusive and explain the missing evidence. Never equate uncertainty or missing views with a match. Do not invent a numeric similarity score.
 Return exactly: {"verdict":"matches"|"mismatch"|"inconclusive","summary":"short explanation","reviewedCaptureIds":["thumbnail",...every supplied capture ID],"findings":[{"message":"visible discrepancy","fix":"specific thumbnail correction","captureIds":["thumbnail","supporting render ID"]}]}.
 For matches or inconclusive, findings must be empty. For mismatch, include at least one finding with thumbnail and a supporting rendered view. Do not use markdown fences.`,
@@ -184,9 +183,8 @@ export const thumbnailHonesty: CheckDefinition = {
     if (typeof requests === "string") return skipped(requests);
     // captures resolve before the reviewer is consulted: Result.captures is populated even on a --no-ai or reviewer-less run
     // a wearable with a hair-tinted material is drawn again with the hair in another colour: what changes is what the player recolours
-    const { hairNameToken, skinNameToken } = ctx.manifest.materials;
-    const recolored = ctx.itemType === "wearable" && ctx.models.some((model) => countedMaterials(model.doc).some((material) => isHairTinted(material, hairNameToken, skinNameToken)));
-    const tinted = recolored ? await tintRequests(ctx, build) : [];
+    const recolored = hasRecoloredParts(ctx);
+    const tinted = await tintRequests(ctx, build);
     if (typeof tinted === "string") return skipped(tinted);
     const resolved = await resolveCaptures(ctx, [...requests, ...tinted]);
     if (typeof resolved === "string") return skipped(resolved);

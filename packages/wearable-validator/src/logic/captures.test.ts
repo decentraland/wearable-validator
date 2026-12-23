@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { captureRequest, digest, digestJson, inputDigest, plannedCaptures, recipeRequests, rendererBuild, resolveCaptures, stressRequests, validCapture } from "./captures.js";
 import { manifest } from "../manifest/index.js";
 import type { CaptureRecord, CaptureRequest, CheckContext, Renderer } from "../types.js";
-import { pngBytes } from "#test/helpers/synthetic.js";
+import { parseGlb } from "./gltf.js";
+import { pngBytes, syntheticGlb } from "#test/helpers/synthetic.js";
 
 const SIZE = 16;
 const [MALE, FEMALE] = manifest.rendering.bodyShapes;
@@ -237,6 +238,16 @@ describe("plannedCaptures", () => {
   it("counts the recipe plus the category's motion pass for a wearable on both shapes", async () => {
     await agrees(context(item("upper_body", [MALE, FEMALE])), recipeOf("wearable", 2) + stressOf("arms", 2));
     assert.equal(await plannedCaptures(context(item("upper_body", [MALE, FEMALE]))), 28);
+  });
+
+  it("adds the tint pass for a wearable with a part the player recolours, and for no emote", async () => {
+    const models = async (materialName: string) => [{ ...(await parseGlb(await syntheticGlb({ materialName }))), mainFile: "model.glb", bodyShapes: [MALE, FEMALE] }];
+    const tint = 2 * manifest.rendering.tint.azimuthDegrees.length;
+    const wearable = item("upper_body", [MALE, FEMALE]);
+    assert.equal(await plannedCaptures(context({ ...wearable, models: await models("RGB_Hair_MAT") })), 28 + tint);
+    assert.equal(await plannedCaptures(context({ ...wearable, models: await models("Jacket_MAT") })), 28);
+    const emote = { itemType: "emote" as const, ...item("fun", [MALE, FEMALE]) };
+    assert.equal(await plannedCaptures(context({ ...emote, models: await models("Chair_MAT") })), await plannedCaptures(context(emote)));
   });
 
   it("uses the head poses for a hat and halves everything for a one-shape wearable", async () => {

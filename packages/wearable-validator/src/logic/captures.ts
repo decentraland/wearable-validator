@@ -6,6 +6,7 @@
  */
 import { imageSize } from "image-size";
 import { decodePngSafe, isPngBytes } from "./images.js";
+import { countedMaterials, isHairTinted } from "./materials.js";
 import type { CaptureRecord, CaptureRequest, CheckContext, RenderInput } from "../types.js";
 
 export async function digest(bytes: Uint8Array): Promise<string> {
@@ -222,12 +223,18 @@ export async function recipeRequests(ctx: CheckContext, build: string): Promise<
   return requests;
 }
 
+/** Whether the player recolours part of the item: a wearable with a material the engine tints with the hair colour. The renderer does not tint an emote's props. */
+export function hasRecoloredParts(ctx: CheckContext): boolean {
+  const { hairNameToken, skinNameToken } = ctx.manifest.materials;
+  return ctx.itemType === "wearable" && ctx.models.some((model) => countedMaterials(model.doc).some((material) => isHairTinted(material, hairNameToken, skinNameToken)));
+}
+
 /**
  * The tint pass: the item alone on each body shape, front and rear, with the hair in the manifest's tint colour.
- * Only for a wearable; the renderer does not tint an emote's props.
+ * Nothing for an item without recoloured parts.
  */
 export async function tintRequests(ctx: CheckContext, build: string): Promise<CaptureRequest[] | string> {
-  if (ctx.itemType !== "wearable") return [];
+  if (!hasRecoloredParts(ctx)) return [];
   const base = await recipeRequests(ctx, build);
   if (typeof base === "string") return base;
   const { tint } = ctx.manifest.rendering;
@@ -240,11 +247,12 @@ export async function tintRequests(ctx: CheckContext, build: string): Promise<Ca
   return requests;
 }
 
-/** How many views a full visual run asks the renderer for (recipe plus motion pass); 0 when the item cannot be rendered. */
+/** How many views a full visual run asks the renderer for (recipe, motion pass, and tint pass when the item has recoloured parts); 0 when the item cannot be rendered. */
 export async function plannedCaptures(ctx: CheckContext): Promise<number> {
   const recipe = await recipeRequests(ctx, "");
   const stress = await stressRequests(ctx, "");
-  return typeof recipe === "string" || typeof stress === "string" ? 0 : recipe.length + stress.length;
+  const tint = await tintRequests(ctx, "");
+  return typeof recipe === "string" || typeof stress === "string" || typeof tint === "string" ? 0 : recipe.length + stress.length + tint.length;
 }
 
 /** The label the model reads beside each image id: "BaseMale: avatar, azimuth 90 degrees[, clip fraction 0.5]". */

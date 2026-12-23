@@ -356,7 +356,7 @@ describe("thumbnail-honesty prompt", () => {
   it("is pinned by digest — bump manifest.thumbnailHonesty.promptVersion with any text change", async () => {
     // 2026-09-10 v3 → v4: corresponding-sides rule after tools/artifacts/thumbnail-hsd3yC false mismatch
     // 2026-12-23 v4 → v5: parts the player recolours are not judged on colour, after every "RGB" wearable warned
-    assert.equal(await digestJson(thumbnailPrompt), "6c562b1a1fec3e02adafb228df648663307b58807b6acda7894342df58febafa");
+    assert.equal(await digestJson(thumbnailPrompt), "5f23a83272b6e1e1c5df73f1eb7060e4b1bcd28dd136e0436fc6eb5f1a30a538");
     assert.equal(thumbnailPrompt.version, 5);
   });
 

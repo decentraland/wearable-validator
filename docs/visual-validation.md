@@ -118,7 +118,7 @@ Renderer (`packages/wearable-validator/src/adapters/native.ts` unless noted):
 |---|---|---|
 | One process, JSON jobs in, JSON lines out; boot lines ignored | `startServer()` | `// Unity prints a few boot lines to stdout too: only JSON lines are results` |
 | Local items load in builder mode; worn views take a pose clip | unity-explorer `RenderServer.cs` · `RenderAsync()` | `// The marketplace mode resolves urns only; a local item loads the way the builder previews one` |
-| One job per body shape, view, pose and skin | `groupRequests()`, `jobFor()` | `/** One job per body shape, view, pose and skin: the server draws every yaw and time of a job from one load. */` |
+| One job per body shape, view, pose, skin, hair and elevation | `groupRequests()`, `jobFor()` | `/** One job per body shape, view, pose, skin, hair and elevation: the server draws every yaw and time of a job from one load. */` |
 | Its own user, its own pipes | `packages/job/render-server.sh`, `render-server-user.sh` | `# the player reopens its log and results by path, and a pipe inherited from another user refuses that` |
 | Its own process group | `startServer()` | `// its own process group: the display and the player go down with it` |
 | Never a model pointing outside itself | `assertSelfContained()` | `// the player would fetch any URI a model names, from inside the server's network` |
@@ -135,7 +135,7 @@ AI (`packages/wearable-validator/src/adapters/ai.ts` unless noted):
 | `complete()` options; `onPayload` json_schema; no tools; last-image cache breakpoint; SSE | `review()`, `reviewMessages()`, `configurePayload()` | `// output_config.format json_schema, no tools, maxRetries 0; cache "short" strips every cache_control and marks the LAST image so the prefix is the shared images and the suffix the rule text` |
 | Budget pre/post | `estimateTokens()`, `parseResponse()` | `// ceil(chars/3) + Σ ceil(w·h/750) ≤ maxInputTokens, 1..maxImages; after the call input+cacheRead+cacheWrite ≤ maxInputTokens` |
 | Response gates + metadata + redaction | `parseResponse()`, `failureText()` | `// ok only when stopReason "stop", rawStopReason ≠ "refusal", no toolCall blocks, JSON parses; metadata (usage, stopReason, raw text) survives every failure; sk-* and Bearer redacted; 401/429/404 mapped` |
-| Model pin, prompt v5, digest `6c562b1a…` | `manifest.ai.model`, `manifest.thumbnailHonesty.promptVersion`, test pin | `// digest = sha256 of canonical { version, schema, system, instructions } — a text change without a version bump fails the pin` |
+| Model pin, prompt v5, digest `5f23a832…` | `manifest.ai.model`, `manifest.thumbnailHonesty.promptVersion`, test pin | `// digest = sha256 of canonical { version, schema, system, instructions } — a text change without a version bump fails the pin` |
 | Prompt content that fixed real failures | `thumbnailPrompt` literal header | `// v3 → v4: corresponding-sides rule after thumbnail-hsd3yC produced a self-contradicting front/back mismatch` · `// v4 → v5: the hue of the parts the player recolours is not judged, after every "RGB" wearable warned (Dec 2026)` |
 | Schema + parse rules → status mapping | `parseThumbnailAnswer()`, `run()` | `// reviewedCaptureIds must be exactly the supplied ids; each finding cites thumbnail + ≥1 render; mismatch ⇔ findings non-empty; inconclusive → errored + coverage missing` |
 | OAuth credential | `packages/wearable-validator/src/adapters/ai.ts` · `setupTokenCredentials()` | `// a claude setup-token lives about a year and is itself the bearer, not a refresh token` |
