@@ -230,7 +230,7 @@ export function hasRecoloredParts(ctx: CheckContext): boolean {
 }
 
 /**
- * The tint pass: the item alone on each body shape, front and rear, with the hair in the manifest's tint colour.
+ * The tint pass: the item alone on each body shape, front and rear, with the hair in the manifest's tint colour and the skin in the background's.
  * Nothing for an item without recoloured parts.
  */
 export async function tintRequests(ctx: CheckContext, build: string): Promise<CaptureRequest[] | string> {
@@ -242,7 +242,7 @@ export async function tintRequests(ctx: CheckContext, build: string): Promise<Ca
   for (const request of base) {
     if (request.view !== "wearable" || !tint.azimuthDegrees.includes(request.azimuthDegrees)) continue;
     const { id: _id, key: _key, ...fields } = request;
-    requests.push(await captureRequest(ctx, { ...fields, hair: tint.hair }));
+    requests.push(await captureRequest(ctx, { ...fields, hair: tint.hair, skin: tint.skin }));
   }
   return requests;
 }
@@ -260,6 +260,6 @@ export function captureLabel(request: CaptureRequest): string {
   const shape = request.bodyShape.split(":").pop() ?? request.bodyShape;
   const pose = request.pose ? `, pose ${request.pose}` : "";
   const time = request.timeFraction === undefined ? "" : `, clip fraction ${request.timeFraction}`;
-  const skin = request.skin ? ", skin rendered bright green" : "";
+  const skin = request.skin && !request.hair ? ", skin rendered bright green" : "";
   return `${shape}: ${request.view}${pose}, azimuth ${request.azimuthDegrees} degrees${time}${skin}`;
 }

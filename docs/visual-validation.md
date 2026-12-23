@@ -80,7 +80,7 @@ Twelve files carry the phase (5 with logic, 5 tests, 1 launcher pair, 1 doc). Ev
   "imageSizePx": 512,
   "bodyShapes": ["urn:decentraland:off-chain:base-avatars:BaseMale", "urn:decentraland:off-chain:base-avatars:BaseFemale"],
   "background": "444444", "skin": "e8b89a", "hair": "ffffff",
-  "tint": { "hair": "ff00ff", "name": "magenta", "azimuthDegrees": [0, 180] },   // thumbnail-honesty: a wearable with a hair-tinted material, drawn again alone
+  "tint": { "hair": "ff00ff", "skin": "444444", "name": "magenta", "azimuthDegrees": [0, 180] },   // thumbnail-honesty: a wearable with a hair-tinted material, drawn again alone, its skin in the background's colour
   "wearablePose": "fist-pump", "wearablePoseFraction": 0,                 // part of every capture key (scene)
   "loadTimeoutMs": 180000,                                                  // one render server job's deadline
   "maxCaptureBytes": 8388608

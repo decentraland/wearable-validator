@@ -194,10 +194,13 @@ describe("thumbnail-honesty recolored parts", () => {
       assert.deepEqual(tinted.map((image) => image.id), ["BaseMale-wearable-000-tint", "BaseMale-wearable-180-tint", "BaseFemale-wearable-000-tint", "BaseFemale-wearable-180-tint"], materialName);
       assert.equal(tinted[0].label, `BaseMale: wearable, azimuth 0 degrees${tintNote}`, materialName);
       assert.equal(request.images.at(-1)?.label, "Original item thumbnail", materialName);
-      // one renderer call draws both sets, and the tint pass asks for the tint colour and nothing else
+      // one renderer call draws both sets
       assert.deepEqual(mock.rendered, [16], materialName);
       const hairs = result.captures.map((capture) => capture.request.hair);
       assert.deepEqual([hairs.filter((hair) => hair === undefined).length, hairs.filter((hair) => hair === tint.hair).length], [12, 4], materialName);
+      // skin seen through fishnet or lace must not pass for the garment's colour, nor be announced as the motion pass's green
+      assert.ok(result.captures.every(({ request }) => request.skin === (request.hair ? manifest.rendering.background : undefined)), materialName);
+      assert.ok(tinted.every((image) => !image.label.includes("green")), materialName);
       assert.equal(result.checks[0].measured, "Compared the thumbnail with 16 rendered views. The thumbnail depicts the same item.", materialName);
     }
   });
@@ -245,7 +248,7 @@ describe("thumbnail-honesty recolored parts", () => {
     assert.match(thumbnailPrompt.instructions, /recolorable parts are tinted with a named color/);
     assert.match(thumbnailPrompt.instructions, /clearly lighter/);
     assert.match(RECOLORED_NOTE, /recolorable parts/);
-    assert.match(tintNote, /recolorable parts tinted magenta/);
+    assert.match(tintNote, /recolorable parts tinted magenta, avatar skin hidden/);
   });
 });
 
@@ -356,7 +359,7 @@ describe("thumbnail-honesty prompt", () => {
   it("is pinned by digest — bump manifest.thumbnailHonesty.promptVersion with any text change", async () => {
     // 2026-09-10 v3 → v4: corresponding-sides rule after tools/artifacts/thumbnail-hsd3yC false mismatch
     // 2026-12-23 v4 → v5: parts the player recolours are not judged on colour, after every "RGB" wearable warned
-    assert.equal(await digestJson(thumbnailPrompt), "5f23a83272b6e1e1c5df73f1eb7060e4b1bcd28dd136e0436fc6eb5f1a30a538");
+    assert.equal(await digestJson(thumbnailPrompt), "a5678801b57e00487d1f2190a5deee8b8e832d237b0f3329fb90b72982c31878");
     assert.equal(thumbnailPrompt.version, 5);
   });
 

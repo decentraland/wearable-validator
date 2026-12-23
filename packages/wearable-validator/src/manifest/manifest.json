@@ -338,7 +338,7 @@
     "background": "444444",
     "skin": "e8b89a",
     "hair": "ffffff",
-    "tint": { "hair": "ff00ff", "name": "magenta", "azimuthDegrees": [0, 180] },
+    "tint": { "hair": "ff00ff", "skin": "444444", "name": "magenta", "azimuthDegrees": [0, 180] },
     "wearablePose": "fist-pump",
     "wearablePoseFraction": 0,
     "loadTimeoutMs": 180000,

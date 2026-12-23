@@ -170,8 +170,9 @@ export interface Manifest {
      * Thumbnail honesty's extra views of a wearable with a hair-tinted material: the item alone, at these azimuths,
      * with the hair in a colour no item is likely to have. What turns that colour is what the player recolours, so
      * the reviewer can leave its hue alone and still judge the colour of every other part. `name` is how the labels call it.
+     * `skin` is the background's colour, so that the skin seen through fishnet, lace or gaps is not read as the garment's.
      */
-    tint: { hair: string; name: string; azimuthDegrees: number[] };
+    tint: { hair: string; skin: string; name: string; azimuthDegrees: number[] };
     wearablePose: string; wearablePoseFraction: number;
     /** One render server job's deadline. */
     loadTimeoutMs: number;
