@@ -95,9 +95,9 @@ describe("visual-quality (V-02 · V-03 · V-04 · V-06)", () => {
     const unreadable = await row((request) => ({ ok: true, answer: { verdict: "ok", summary: "Fine.", reviewedCaptureIds: [], findings: [] }, metadata: metadata(request) }));
     assert.deepEqual([unreadable.status, unreadable.retryable], ["errored", true], "an answer that does not cover the views");
     const inconclusive = await row((request) => ({ ok: true, answer: { verdict: "inconclusive", summary: "The item is too small to judge.", reviewedCaptureIds: request.images.map((image) => image.id), findings: [] }, metadata: metadata(request) }));
-    assert.deepEqual([inconclusive.status, inconclusive.retryable], ["errored", undefined], "the model declined to judge: its answer, not a failure");
+    assert.deepEqual([inconclusive.status, inconclusive.retryable, inconclusive.final], ["errored", undefined, true], "the model declined to judge: its answer, not a failure");
     const overBudget = await row((request) => ({ ok: false, reason: "The review needs about 900000 input tokens; the budget is 100000. Reduce the evidence size.", metadata: metadata(request) }));
-    assert.deepEqual([overBudget.status, overBudget.retryable], ["errored", undefined], "the reviewer did not call it retryable");
+    assert.deepEqual([overBudget.status, overBudget.retryable, overBudget.final], ["errored", undefined, undefined], "the reviewer did not call it retryable");
     assert.equal("retryable" in (await row(ok)), false, "only errored rows carry it");
   });
 

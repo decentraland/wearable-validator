@@ -322,6 +322,7 @@ describe("thumbnail-honesty review", () => {
     assert.equal(result.checks[0].status, "errored");
     assert.equal(result.checks[0].coverage, "missing");
     assert.equal(result.checks[0].skipReason, "The item is cropped out of the thumbnail.");
+    assert.equal(result.checks[0].final, true, "the model's answer: a curator decides, not another attempt");
     assert.equal(result.captures.length, 12);
   });
 
@@ -333,6 +334,7 @@ describe("thumbnail-honesty review", () => {
     assert.equal(result.checks[0].skipReason, "The model stopped before the answer was complete.");
     assert.deepEqual(result.checks[0].review?.usage, usage);
     assert.equal(result.checks[0].review?.stopReason, "length");
+    assert.equal(result.checks[0].final, undefined, "a call that did not finish may be answered by a later run");
     assert.equal(result.findings.length, 0);
   });
 

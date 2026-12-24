@@ -80,7 +80,7 @@ export async function validate(input: Input, options: Options = {}): Promise<Res
         skipReason: execution.reason,
         review: execution.review,
         ...(execution.status === "errored" && execution.retryable ? { retryable: true } : {}),
-        ...(execution.status === "errored" && execution.inconclusive ? { inconclusive: true } : {}),
+        ...(execution.status === "errored" && execution.final ? { final: true } : {}),
         durationMs: Date.now() - started
       });
       if (execution.status === "skipped") skipped++;

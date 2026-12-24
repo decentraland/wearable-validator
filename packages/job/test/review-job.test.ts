@@ -190,12 +190,11 @@ describe("collectionResult", () => {
   });
 
   it("never asks for a content hash mismatch again: a failed item rejects, otherwise a person decides", () => {
-    const mismatch = result(null);
-    const mismatched = new Set([mismatch]);
-    assert.deepEqual(pick(collectionResult(req, [result(true), mismatch], mismatched)), { verdict: "error", reason: undefined, retryable: false });
-    assert.deepEqual(pick(collectionResult(req, [result(null, true), mismatch], mismatched)), { verdict: "error", reason: undefined, retryable: false });
-    assert.deepEqual(pick(collectionResult(req, [result(false), mismatch], mismatched)), { verdict: "rejected", reason: undefined, retryable: undefined });
-    assert.deepEqual(pick(collectionResult(req, [result(null), mismatch], mismatched)), { verdict: "error", reason: undefined, retryable: true }, "the other item may still be decided");
+    const mismatch = { ...result(null), final: true };
+    assert.deepEqual(pick(collectionResult(req, [result(true), mismatch])), { verdict: "error", reason: undefined, retryable: false });
+    assert.deepEqual(pick(collectionResult(req, [result(null, true), mismatch])), { verdict: "error", reason: undefined, retryable: false });
+    assert.deepEqual(pick(collectionResult(req, [result(false), mismatch])), { verdict: "rejected", reason: undefined, retryable: undefined });
+    assert.deepEqual(pick(collectionResult(req, [result(null), mismatch])), { verdict: "error", reason: undefined, retryable: true }, "the other item may still be decided");
   });
 
   const pick = ({ verdict, reason, retryable }: CollectionResultBody) => ({ verdict, reason, retryable });
@@ -386,6 +385,17 @@ describe("the review job", () => {
     assert.deepEqual([body.verdict, body.reason, body.retryable], ["error", undefined, false], "sending it again would ask the same question");
   });
 
+  it("tells the channel an item the model cannot judge is left to a curator, not that a check went unanswered", async () => {
+    const slack = fakeSlack();
+    const reviewer = flakyReviewer({}, { "visual-quality": inconclusive });
+    const { reviewJob } = await job(fakeBuilder([clean]), [], slack.fetch, SECRET, reviewer);
+    await reviewJob.process(message(envelope(request([item(clean, ITEMS[0])]))));
+    const posted = JSON.stringify(slack.calls.map((call) => call.body));
+    assert.match(posted, /a check left this item to a curator/);
+    assert.match(posted, /Needs a curator/);
+    assert.doesNotMatch(posted, /a check was not answered/);
+  });
+
   it("still asks for the collection again when another item is undecided for a reason a new attempt may clear", async () => {
     const builder = fakeBuilder([clean]);
     const reviewer = flakyReviewer({}, { "visual-quality": inconclusive });
@@ -537,7 +547,7 @@ describe("the review job", () => {
     assert.ok(!slack.calls.some((call) => JSON.stringify(call.body).includes("a curator still decides")), "every item was decided");
     const text = replies.find((reply) => reply.includes("Big Brows"))!;
     assert.match(text, /❌ Failed/);
-    assert.doesNotMatch(text, /a visual check was not answered/);
+    assert.doesNotMatch(text, /No verdict/);
   });
 
   it("retries the callback on 5xx, 408 and 429, stops at a 4xx it meant, and leaves the message for SQS after the last try", async () => {

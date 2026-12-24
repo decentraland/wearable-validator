@@ -87,7 +87,7 @@ await renderer.stop(); // on shutdown
 
 - `passed`: `false` when any check found an error, even if other rows were `skipped` or `errored`; `true` when every check ran and none found an error; `null` when nothing failed but not everything was checked (a row that was `skipped` or `errored`: its `skipReason` says why). A bare `.glb` or a subset of checks is always `null`, errors or not.
 - `summary`: `{ errors, warnings, checked, skipped }`.
-- `checks[]`: one row per check, with `status` (`passed`, `failed`, `warning`, `skipped` or `errored`), `measured` and `skipReason`. An `errored` row with `retryable: true` may be answered by running that check again (its model call failed or timed out, or the answer could not be read); without it, running again would end the same way (an inconclusive answer, no model, a request over budget).
+- `checks[]`: one row per check, with `status` (`passed`, `failed`, `warning`, `skipped` or `errored`), `measured` and `skipReason`. An `errored` row with `retryable: true` may be answered by running that check again (its model call failed or timed out, or the answer could not be read); without it, running again would end the same way in this run (an inconclusive answer, no model, a request over budget). An `errored` row with `final: true` is one no new attempt may replace, and a curator decides it: an inconclusive answer, code the model flagged in an answer that cannot be read, or code too large to review. A row without it (a failed call, a missing login, a check that threw) may be answered by a later run.
 - `findings[]`: `check`, `severity`, `message` (written for creators), `where`, `measured`, `limit`, `rule`, `docs`.
 
 Lookups:

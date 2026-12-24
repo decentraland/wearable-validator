@@ -61,6 +61,19 @@ describe("emote-quality (V-07)", () => {
     assert.match(once.reviews[0].images[0].label, /plays once and stops/);
   });
 
+  it("leaves an emote it cannot judge to a curator, and a call that did not finish to a later run", async () => {
+    const occluded = services((request) => ({
+      ok: true,
+      answer: { verdict: "inconclusive", summary: "The avatar is seated inside a vehicle; its legs are hidden.", reviewedCaptureIds: request.images.map((image) => image.id), findings: [] },
+      metadata: metadata(request)
+    }));
+    const [cannotJudge] = (await validate(await emoteZip(false), { ...CHECK, services: occluded })).checks;
+    assert.deepEqual([cannotJudge.status, cannotJudge.retryable, cannotJudge.final], ["errored", undefined, true]);
+    const rejected = services((request) => ({ ok: false, reason: "The OAuth session was rejected (401).", metadata: metadata(request) }));
+    const [unreached] = (await validate(await emoteZip(false), { ...CHECK, services: rejected })).checks;
+    assert.deepEqual([unreached.status, unreached.final], ["errored", undefined]);
+  });
+
   it("reports defects as warnings with frame evidence", async () => {
     const mock = services((request) => ({
       ok: true,
