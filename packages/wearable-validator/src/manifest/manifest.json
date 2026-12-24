@@ -1,5 +1,5 @@
 {
-  "version": "0.8.10",
+  "version": "0.8.11",
   "triangles": {
     "default": 1500,
     "perCategory": {
@@ -35,6 +35,7 @@
     "skin": 5,
     "avatarSkinMat": "AvatarSkin_MAT",
     "skinNameToken": "skin",
+    "hairNameToken": "hair",
     "forbiddenMeshNamePatterns": [
       "_mouth",
       "_eyebrows",
@@ -186,7 +187,7 @@
   },
   "rendering": {
     "imageSizePx": 512,
-    "recipeVersion": 5,
+    "recipeVersion": 6,
     "bodyShapes": [
       "urn:decentraland:off-chain:base-avatars:BaseMale",
       "urn:decentraland:off-chain:base-avatars:BaseFemale"
@@ -336,6 +337,8 @@
     },
     "background": "444444",
     "skin": "e8b89a",
+    "hair": "ffffff",
+    "tint": { "hair": "ff00ff", "skin": "444444", "name": "magenta", "azimuthDegrees": [0, 90, 180] },
     "wearablePose": "fist-pump",
     "wearablePoseFraction": 0,
     "loadTimeoutMs": 180000,
@@ -450,7 +453,7 @@
     "backgroundTolerance": 24
   },
   "thumbnailHonesty": {
-    "promptVersion": 4,
+    "promptVersion": 5,
     "maxFindings": 8
   },
   "visualQuality": {

@@ -1,6 +1,6 @@
 /**
  * Creator-docs pages the checks link to. Each check appends the exact section anchor,
- * verified against the rendered page's heading ids. When the generated per-check site
+ * verified against the rendered page's heading ids (test/docs-anchors.json, `npm run gen:docs-anchors`). When the generated per-check site
  * ships it becomes the primary target and these become the outbound links on each page.
  */
 export const WEARABLES = "https://docs.decentraland.org/creator/wearables-and-emotes/wearables/creating-wearables";
@@ -10,4 +10,4 @@ export const UPLOADING = "https://docs.decentraland.org/creator/wearables-and-em
 export const SMART = "https://docs.decentraland.org/creator/scenes-sdk7/kinds-of-projects/smart-wearables";
 /** The Blender add-on that exports items with the settings the rules ask for; messages that name it link here. */
 export const BLENDER_TOOLKIT = "https://github.com/decentraland/dcl-blender-toolkit";
-export const POLICY = "https://decentraland.org/content-policy/";
+export const POLICY = "https://decentraland.org/content/";

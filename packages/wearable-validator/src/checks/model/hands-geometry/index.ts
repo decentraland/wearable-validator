@@ -6,7 +6,7 @@ import { wearableGeometryOnly } from "../../../logic/wearable-only.js";
 import { finding, type CheckDefinition, type CheckMeta, type Finding } from "../../../types.js";
 import { WEARABLES } from "../../docs.js";
 
-const meta: CheckMeta = { name: "hands-geometry", group: "model", rule: "M-11", docs: `${WEARABLES}#hands` };
+const meta: CheckMeta = { name: "hands-geometry", group: "model", rule: "M-11", docs: `${WEARABLES}#handwear` };
 
 const HAND_BONE_PATTERN = /^Avatar_(Left|Right)Hand/;
 

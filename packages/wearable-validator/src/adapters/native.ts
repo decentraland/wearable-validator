@@ -134,11 +134,11 @@ export async function probeRenderServer(options: { command: string; workDirector
 const timeOf = (input: RenderInput, request: CaptureRequest): number =>
   request.timeFraction ?? (input.itemType === "emote" ? 0 : manifest.rendering.wearablePoseFraction);
 
-/** One job per body shape, view, pose, skin and elevation: the server draws every yaw and time of a job from one load. */
+/** One job per body shape, view, pose, skin, hair and elevation: the server draws every yaw and time of a job from one load. */
 function groupRequests(requests: CaptureRequest[]): CaptureRequest[][] {
   const groups = new Map<string, CaptureRequest[]>();
   for (const request of requests) {
-    const key = [request.bodyShape, request.view, request.pose ?? "", request.skin ?? "", request.elevationDegrees ?? 0].join("|");
+    const key = [request.bodyShape, request.view, request.pose ?? "", request.skin ?? "", request.hair ?? "", request.elevationDegrees ?? 0].join("|");
     groups.set(key, [...(groups.get(key) ?? []), request]);
   }
   return [...groups.values()];
@@ -146,8 +146,10 @@ function groupRequests(requests: CaptureRequest[]): CaptureRequest[][] {
 
 function jobFor(id: string, entity: object, input: RenderInput, group: CaptureRequest[]): Record<string, unknown> {
   const [first] = group;
-  const { background, skin, wearablePose } = manifest.rendering;
-  const params = new URLSearchParams({ background, skinColor: first.skin ?? skin }).toString();
+  const { background, skin, hair, wearablePose } = manifest.rendering;
+  // white hair also whitens the avatar's eyebrows, which made the reviewer stricter with items it does not affect
+  const hairColor = first.hair ?? (first.recolorable ? hair : undefined);
+  const params = new URLSearchParams({ background, skinColor: first.skin ?? skin, ...(hairColor ? { hairColor } : {}) }).toString();
   const yaws = [...new Set(group.map((request) => request.azimuthDegrees))];
   const job: Record<string, unknown> = { id, entity, yaws, bodyShapes: [shapeLabel(first.bodyShape)], params };
   if (input.itemType === "emote") return { ...job, times: [...new Set(group.map((request) => timeOf(input, request)))] };

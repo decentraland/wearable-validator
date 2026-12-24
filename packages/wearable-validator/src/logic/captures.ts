@@ -6,6 +6,7 @@
  */
 import { imageSize } from "image-size";
 import { decodePngSafe, isPngBytes } from "./images.js";
+import { countedMaterials, isHairTinted } from "./materials.js";
 import type { CaptureRecord, CaptureRequest, CheckContext, RenderInput } from "../types.js";
 
 export async function digest(bytes: Uint8Array): Promise<string> {
@@ -50,16 +51,18 @@ export function rendererBuild(ctx: CheckContext): string | undefined {
   return builds.size === 1 ? [...builds][0] : undefined;
 }
 
-/** Fills id (PNG stem / model image id) and key (reuse identity: every field + the scene settings). */
+/** Fills id (PNG stem / model image id), recolorable, and key (reuse identity: every field + the scene settings). */
 export async function captureRequest(ctx: CheckContext, fields: Omit<CaptureRequest, "id" | "key">): Promise<CaptureRequest> {
-  const { background, skin, wearablePose, wearablePoseFraction } = ctx.manifest.rendering;
+  const { background, skin, hair, wearablePose, wearablePoseFraction } = ctx.manifest.rendering;
   const shape = fields.bodyShape.split(":").pop() ?? fields.bodyShape;
   const pose = fields.pose ? `-${fields.pose}` : "";
   const time = fields.timeFraction === undefined ? "" : `-t${fields.timeFraction}`;
   const elevation = fields.elevationDegrees ? (fields.elevationDegrees > 0 ? "-above" : "-below") : "";
-  const id = `${shape}-${fields.view}${pose}-${String(fields.azimuthDegrees).padStart(3, "0")}${elevation}${time}`;
-  const key = await digestJson({ ...fields, scene: { background, skin, wearablePose, wearablePoseFraction } });
-  return { id, key, ...fields };
+  const tint = fields.hair ? "-tint" : "";
+  const id = `${shape}-${fields.view}${pose}-${String(fields.azimuthDegrees).padStart(3, "0")}${elevation}${time}${tint}`;
+  const drawn = recoloredShapes(ctx).has(fields.bodyShape) ? { ...fields, recolorable: true as const } : fields;
+  const key = await digestJson({ ...drawn, scene: { background, skin, hair, wearablePose, wearablePoseFraction } });
+  return { id, key, ...drawn };
 }
 
 /** A capture counts only when it is the PNG the request asked for and its bytes match its own sha256. */
@@ -221,11 +224,38 @@ export async function recipeRequests(ctx: CheckContext, build: string): Promise<
   return requests;
 }
 
-/** How many views a full visual run asks the renderer for (recipe plus motion pass); 0 when the item cannot be rendered. */
+/** The body shapes whose own model has a part the player recolours: a material the engine tints with the hair colour. None for an emote, whose props the renderer does not tint. */
+export function recoloredShapes(ctx: CheckContext): Set<string> {
+  if (ctx.itemType !== "wearable") return new Set();
+  const { hairNameToken, skinNameToken } = ctx.manifest.materials;
+  return new Set(ctx.models.filter((model) => countedMaterials(model.doc).some((material) => isHairTinted(material, hairNameToken, skinNameToken))).flatMap((model) => model.bodyShapes));
+}
+
+/**
+ * The tint pass: the item alone, on each body shape with recoloured parts, with the hair in the manifest's tint colour and the skin in the background's.
+ * Nothing for an item without recoloured parts.
+ */
+export async function tintRequests(ctx: CheckContext, build: string): Promise<CaptureRequest[] | string> {
+  const shapes = recoloredShapes(ctx);
+  if (shapes.size === 0) return [];
+  const base = await recipeRequests(ctx, build);
+  if (typeof base === "string") return base;
+  const { tint } = ctx.manifest.rendering;
+  const requests: CaptureRequest[] = [];
+  for (const request of base) {
+    if (request.view !== "wearable" || !shapes.has(request.bodyShape) || !tint.azimuthDegrees.includes(request.azimuthDegrees)) continue;
+    const { id: _id, key: _key, ...fields } = request;
+    requests.push(await captureRequest(ctx, { ...fields, hair: tint.hair, skin: tint.skin }));
+  }
+  return requests;
+}
+
+/** How many views a full visual run asks the renderer for (recipe, motion pass, and tint pass when the item has recoloured parts); 0 when the item cannot be rendered. */
 export async function plannedCaptures(ctx: CheckContext): Promise<number> {
   const recipe = await recipeRequests(ctx, "");
   const stress = await stressRequests(ctx, "");
-  return typeof recipe === "string" || typeof stress === "string" ? 0 : recipe.length + stress.length;
+  const tint = await tintRequests(ctx, "");
+  return typeof recipe === "string" || typeof stress === "string" || typeof tint === "string" ? 0 : recipe.length + stress.length + tint.length;
 }
 
 /** The label the model reads beside each image id: "BaseMale: avatar, azimuth 90 degrees[, clip fraction 0.5]". */
@@ -233,6 +263,6 @@ export function captureLabel(request: CaptureRequest): string {
   const shape = request.bodyShape.split(":").pop() ?? request.bodyShape;
   const pose = request.pose ? `, pose ${request.pose}` : "";
   const time = request.timeFraction === undefined ? "" : `, clip fraction ${request.timeFraction}`;
-  const skin = request.skin ? ", skin rendered bright green" : "";
+  const skin = request.skin && !request.hair ? ", skin rendered bright green" : "";
   return `${shape}: ${request.view}${pose}, azimuth ${request.azimuthDegrees} degrees${time}${skin}`;
 }

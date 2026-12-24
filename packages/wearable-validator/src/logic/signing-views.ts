@@ -31,7 +31,7 @@ export async function signingViews(input: Input, renderer: Renderer, drawn: Capt
   if (typeof textures === "string") return textures;
   const shapes = models.map(({ bodyShapes }) => bodyShapes[0]);
   // in green skin the motion pass only shows the same item again
-  const seen = drawn.filter(({ request }) => !request.skin && shapes.includes(request.bodyShape));
+  const seen = drawn.filter(({ request }) => !request.skin && !request.hair && shapes.includes(request.bodyShape));
   const { maxReviewCalls } = manifest.signing;
   const room = SIGNING_IMAGES_PER_CALL * maxReviewCalls - seen.length - textures.length;
   const requests = ctx.itemType === "emote" ? await emoteRequests(ctx, models, renderer.buildId, room) : await wearableRequests(ctx, models, renderer.buildId);
