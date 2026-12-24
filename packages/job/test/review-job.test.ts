@@ -552,8 +552,8 @@ describe("the review job", () => {
       return { body: builder.body(), raw: builder.posts[0].body };
     };
     const WRONG = "bafkreiwrong";
-    /** The body without its `needsCurator`, which is all signing adds to an unsigned pass. */
-    const withoutNeeds = (body: CollectionResultBody) => ({ ...body, items: body.items.map(({ needsCurator: _, ...result }) => result) });
+    /** The body without its `needsCurator` and `curatorReasons`, which are all signing adds to an unsigned pass. */
+    const withoutNeeds = (body: CollectionResultBody) => ({ ...body, items: body.items.map(({ needsCurator: _, curatorReasons: __, ...result }) => result) });
     const kinds = (body: CollectionResultBody) => body.items.map(({ needsCurator }) => needsCurator?.kind);
 
     it("signs a passed verdict, naming the content it judged and when the signature expires", async () => {
@@ -713,7 +713,7 @@ describe("the review job", () => {
         [[sounding], [item(sounding, ITEMS[0])], "", undefined, doubting()],
         [[clean], [item(clean, ITEMS[0])], "", undefined, doubting(), ""]
       ];
-      for (const args of cases) assert.ok((await run(...args)).body.items.every((result) => !("needsCurator" in result)));
+      for (const args of cases) assert.ok((await run(...args)).body.items.every((result) => !("needsCurator" in result) && !("curatorReasons" in result)));
     });
 
     it("gives every unjudged item its own reasons, joined, and asks the model about none", async () => {
@@ -729,6 +729,33 @@ describe("the review job", () => {
         { kind: "unjudged", reason: 'no check listens to "sound.mp3"' },
         { kind: "unjudged", reason: 'no check reads the metadata field banner; no check reads "notes.txt"' }
       ]);
+      assert.deepEqual(body.items.map(({ curatorReasons }) => curatorReasons), [undefined, [{ code: "emote-sound" }], [{ code: "extra-file", file: "notes.txt" }]]);
+    });
+
+    it("tells the creator nothing of a doubt, a review that did not finish or a part they cannot act on", async () => {
+      const urn = `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:8`;
+      const plain = await syntheticEntity(await syntheticZip(), urn);
+      const bannered = { ...plain, metadata: { ...plain.metadata, banner: "Anything" } };
+      const doubting = flakyReviewer({}, { listing: () => ({ verdict: "curator", summary: "A hidden picture.", reviewedCaptureIds: [] }) });
+      const runs = [
+        await run([clean], [item(clean, ITEMS[0])], undefined, undefined, doubting),
+        await run([clean], [item(clean, ITEMS[0])], undefined, undefined, flakyReviewer({}), ""),
+        await run([bannered], [item(bannered, ITEMS[0])], undefined, undefined, flakyReviewer({}))
+      ];
+      assert.deepEqual(runs.map(({ body }) => kinds(body)), [["doubted"], ["incomplete"], ["unjudged"]]);
+      for (const { body } of runs) assert.ok(!("curatorReasons" in body.items[0]));
+    });
+
+    it("keeps the creator's reasons within what the Builder accepts", async () => {
+      const longName = `${"n".repeat(1100)}.txt`;
+      const extraFiles = Object.fromEntries([longName, ...Array.from({ length: 60 }, (_, n) => `notes-${n}.txt`)].map((name, n) => [name, new TextEncoder().encode(`note ${n}`)]));
+      const plain = await syntheticEntity(await syntheticZip({ extraFiles }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:9`);
+      const cluttered = { ...plain, metadata: { ...plain.metadata, rarity: "mythic" } };
+      const { body } = await run([cluttered], [item(cluttered, ITEMS[0])], undefined, undefined, flakyReviewer({}));
+      const told = body.items[0].curatorReasons!;
+      assert.equal(told.length, 50);
+      assert.deepEqual(told[0], { code: "item-image" }, "the extra files leave room for the other reasons");
+      assert.equal(Math.max(...told.slice(1).map(({ file }) => file!.length)), 1024);
     });
 
     it("cuts a long reason to what the Builder stores", async () => {
