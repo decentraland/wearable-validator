@@ -44,7 +44,8 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\" \"test/*.test.ts\"",
-    "gen:sources": "tsx generate-source-links.ts"
+    "gen:sources": "tsx generate-source-links.ts",
+    "gen:docs-anchors": "tsx generate-docs-anchors.ts"
   },
   "dependencies": {
     "@dcl/schemas": "^27.2.0",
