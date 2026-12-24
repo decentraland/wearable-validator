@@ -164,6 +164,7 @@ export interface Manifest {
     /**
      * The avatar's hair colour (hex, no #). The engine multiplies every hair-tinted material by it, and the renderer's
      * own default is black, which draws those materials solid black. White draws them with their texture as authored.
+     * Only a body shape whose model has such a material gets it.
      */
     hair: string;
     /**

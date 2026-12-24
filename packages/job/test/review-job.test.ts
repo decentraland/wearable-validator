@@ -653,7 +653,7 @@ describe("the review job", () => {
       });
       assert.ok((await run([rgb], [item(rgb, ITEMS[0])], undefined, undefined, reviewer)).body.attestation);
       const tinted = (check: string) => shown[check].filter((id) => id.endsWith("-tint")).length;
-      assert.equal(tinted("thumbnail-honesty"), 4);
+      assert.equal(tinted("thumbnail-honesty"), 6);
       assert.ok(shown.listing.length > 0);
       assert.equal(tinted("listing"), 0);
     });

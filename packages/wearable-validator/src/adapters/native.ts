@@ -147,7 +147,9 @@ function groupRequests(requests: CaptureRequest[]): CaptureRequest[][] {
 function jobFor(id: string, entity: object, input: RenderInput, group: CaptureRequest[]): Record<string, unknown> {
   const [first] = group;
   const { background, skin, hair, wearablePose } = manifest.rendering;
-  const params = new URLSearchParams({ background, skinColor: first.skin ?? skin, hairColor: first.hair ?? hair }).toString();
+  // white hair also whitens the avatar's eyebrows, which made the reviewer stricter with items it does not affect
+  const hairColor = first.hair ?? (first.recolorable ? hair : undefined);
+  const params = new URLSearchParams({ background, skinColor: first.skin ?? skin, ...(hairColor ? { hairColor } : {}) }).toString();
   const yaws = [...new Set(group.map((request) => request.azimuthDegrees))];
   const job: Record<string, unknown> = { id, entity, yaws, bodyShapes: [shapeLabel(first.bodyShape)], params };
   if (input.itemType === "emote") return { ...job, times: [...new Set(group.map((request) => timeOf(input, request)))] };

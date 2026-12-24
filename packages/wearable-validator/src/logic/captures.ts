@@ -51,7 +51,7 @@ export function rendererBuild(ctx: CheckContext): string | undefined {
   return builds.size === 1 ? [...builds][0] : undefined;
 }
 
-/** Fills id (PNG stem / model image id) and key (reuse identity: every field + the scene settings). */
+/** Fills id (PNG stem / model image id), recolorable, and key (reuse identity: every field + the scene settings). */
 export async function captureRequest(ctx: CheckContext, fields: Omit<CaptureRequest, "id" | "key">): Promise<CaptureRequest> {
   const { background, skin, hair, wearablePose, wearablePoseFraction } = ctx.manifest.rendering;
   const shape = fields.bodyShape.split(":").pop() ?? fields.bodyShape;
@@ -60,8 +60,9 @@ export async function captureRequest(ctx: CheckContext, fields: Omit<CaptureRequ
   const elevation = fields.elevationDegrees ? (fields.elevationDegrees > 0 ? "-above" : "-below") : "";
   const tint = fields.hair ? "-tint" : "";
   const id = `${shape}-${fields.view}${pose}-${String(fields.azimuthDegrees).padStart(3, "0")}${elevation}${time}${tint}`;
-  const key = await digestJson({ ...fields, scene: { background, skin, hair, wearablePose, wearablePoseFraction } });
-  return { id, key, ...fields };
+  const drawn = recoloredShapes(ctx).has(fields.bodyShape) ? { ...fields, recolorable: true as const } : fields;
+  const key = await digestJson({ ...drawn, scene: { background, skin, hair, wearablePose, wearablePoseFraction } });
+  return { id, key, ...drawn };
 }
 
 /** A capture counts only when it is the PNG the request asked for and its bytes match its own sha256. */
@@ -223,24 +224,26 @@ export async function recipeRequests(ctx: CheckContext, build: string): Promise<
   return requests;
 }
 
-/** Whether the player recolours part of the item: a wearable with a material the engine tints with the hair colour. The renderer does not tint an emote's props. */
-export function hasRecoloredParts(ctx: CheckContext): boolean {
+/** The body shapes whose own model has a part the player recolours: a material the engine tints with the hair colour. None for an emote, whose props the renderer does not tint. */
+export function recoloredShapes(ctx: CheckContext): Set<string> {
+  if (ctx.itemType !== "wearable") return new Set();
   const { hairNameToken, skinNameToken } = ctx.manifest.materials;
-  return ctx.itemType === "wearable" && ctx.models.some((model) => countedMaterials(model.doc).some((material) => isHairTinted(material, hairNameToken, skinNameToken)));
+  return new Set(ctx.models.filter((model) => countedMaterials(model.doc).some((material) => isHairTinted(material, hairNameToken, skinNameToken))).flatMap((model) => model.bodyShapes));
 }
 
 /**
- * The tint pass: the item alone on each body shape, front and rear, with the hair in the manifest's tint colour and the skin in the background's.
+ * The tint pass: the item alone, on each body shape with recoloured parts, with the hair in the manifest's tint colour and the skin in the background's.
  * Nothing for an item without recoloured parts.
  */
 export async function tintRequests(ctx: CheckContext, build: string): Promise<CaptureRequest[] | string> {
-  if (!hasRecoloredParts(ctx)) return [];
+  const shapes = recoloredShapes(ctx);
+  if (shapes.size === 0) return [];
   const base = await recipeRequests(ctx, build);
   if (typeof base === "string") return base;
   const { tint } = ctx.manifest.rendering;
   const requests: CaptureRequest[] = [];
   for (const request of base) {
-    if (request.view !== "wearable" || !tint.azimuthDegrees.includes(request.azimuthDegrees)) continue;
+    if (request.view !== "wearable" || !shapes.has(request.bodyShape) || !tint.azimuthDegrees.includes(request.azimuthDegrees)) continue;
     const { id: _id, key: _key, ...fields } = request;
     requests.push(await captureRequest(ctx, { ...fields, hair: tint.hair, skin: tint.skin }));
   }
