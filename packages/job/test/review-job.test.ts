@@ -396,6 +396,17 @@ describe("the review job", () => {
     assert.deepEqual([body.verdict, body.retryable], ["error", true]);
   });
 
+  it("asks for the collection again when a check threw instead of answering: a crashed render may draw next time", async () => {
+    const builder = fakeBuilder([clean]);
+    const answers = fakeReviewer();
+    const reviewer: Reviewer = { review: async (req, signal) => (req.check === "visual-quality" ? Promise.reject(new Error("The render server could not draw the item.")) : answers.review(req, signal)) };
+    const { reviewJob } = await job(builder, [], undefined, SECRET, reviewer);
+    await reviewJob.process(message(envelope(request([item(clean, ITEMS[0])]))));
+    const body = builder.body();
+    assert.equal(body.items[0].passed, null);
+    assert.deepEqual([body.verdict, body.retryable], ["error", true]);
+  });
+
   it("never asks again without a model: the same question would get the same answer", async () => {
     const builder = fakeBuilder([clean]);
     const noModel = noModelReviewer();

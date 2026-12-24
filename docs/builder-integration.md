@@ -101,7 +101,7 @@ Published on the events topic, one per collection and attempt:
 - With `error`: `reason: "unsupported"` and `retryable: false` when nothing failed and every undecided item is one the
   validator cannot judge — send it to a person. `retryable: false` without a `reason` when nothing failed
   and every undecided item is one of those, one that cannot pass, or one the model said it cannot judge (an
-  inconclusive answer, or no model to ask), with at least one of the latter two: also for a person, since sending the
+  inconclusive answer, or a refusal asking again would repeat), with at least one of the latter two: also for a person, since sending the
   same content again ends the same way. `retryable: false` with no `reason` and no `items`
   when the request was refused or the callback refused the result: send it to a person too. Otherwise `retryable: true`:
   send the collection again with a new `validationId`.

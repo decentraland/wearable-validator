@@ -210,13 +210,14 @@ function thumbnailOf(item: ReviewItem, files: Map<string, Uint8Array>): Uint8Arr
 }
 
 /**
- * Undecided only because a check gave an answer that asking again would repeat — the model said it cannot judge the
- * item, or no model could be asked — with nothing failed and no call that may still be answered.
+ * Undecided only because the model gave an answer that asking again would repeat — it said it cannot judge the item,
+ * or refused for good — with nothing failed. A check that threw (a render server crash, a timeout) has no model answer
+ * and may still be decided by a new attempt.
  */
-export function cannotBeDecidedAgain(result: ItemResult, gate: Result, visual: Result): boolean {
+function cannotBeDecidedAgain(result: ItemResult, gate: Result, visual: Result): boolean {
   if (result.passed !== null || result.unsupported) return false;
   const errored = [...gate.checks, ...visual.checks].filter((row) => row.status === "errored");
-  return errored.length > 0 && errored.every((row) => !row.retryable);
+  return errored.length > 0 && errored.every((row) => row.review && !row.retryable);
 }
 
 export function itemResult(item: ReviewItem, gate: Result, visual: Result): ItemResult {
