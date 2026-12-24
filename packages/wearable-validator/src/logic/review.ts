@@ -9,6 +9,8 @@ import type { CheckContext, CheckExecution, Prompt, ReviewImage, ReviewMetadata,
 export const skipped = (reason: string): CheckExecution => ({ status: "skipped", coverage: "missing", findings: [], reason });
 /** No verdict. `retryable` says asking again may answer it (a failed call, an unreadable answer); unset, it would end the same way. */
 export const errored = (reason: string, review?: ReviewMetadata, retryable = false): CheckExecution => ({ status: "errored", coverage: "missing", findings: [], reason, review, ...(retryable ? { retryable } : {}) });
+/** The model's answer that it cannot judge the item: no verdict, and asking again would only shop for one. */
+export const inconclusive = (reason: string, review: ReviewMetadata): CheckExecution => ({ ...errored(reason, review), inconclusive: true });
 /** An answer the rule cannot read (malformed, uncovered images, contradictory): no verdict was given, so asking again may get one. An inconclusive verdict is an answer, and goes to errored. */
 export const unreadable = (reason: string, review?: ReviewMetadata): CheckExecution => errored(reason, review, true);
 

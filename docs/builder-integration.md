@@ -96,13 +96,14 @@ Published on the events topic, one per collection and attempt:
 - `verdict`: `passed` when every item passed; `rejected` when one or more failed and every other item is decided, one
   the validator cannot judge (`passed: null`, `unsupported: true`) or one that cannot pass whatever the checks
   say (`passed: null`, `error`: its `contentHash` is not the hash of its metadata and files, or it is both an emote and a
-  wearable): the creator fixes the failed items first;
+  wearable) or one the model answered it cannot judge (`passed: null`, an inconclusive visual or code review): the
+  creator fixes the failed items first;
   `error` when an item is undecided (`passed: null`) and the collection is not rejected, or when there is no result to give.
 - With `error`: `reason: "unsupported"` and `retryable: false` when nothing failed and every undecided item is one the
   validator cannot judge — send it to a person. `retryable: false` without a `reason` when nothing failed
-  and every undecided item is one of those, one that cannot pass, or one the model said it cannot judge (an
-  inconclusive answer, or a refusal asking again would repeat), with at least one of the latter two: also for a person, since sending the
-  same content again ends the same way. `retryable: false` with no `reason` and no `items`
+  and every undecided item is one of those, one that cannot pass, or one the model answered it cannot judge, with at
+  least one of the latter two: also for a person, since sending the same content again ends the same way. A model that
+  could not be reached (a failed, refused or rate-limited call, a missing login) leaves the error retryable. `retryable: false` with no `reason` and no `items`
   when the request was refused or the callback refused the result: send it to a person too. Otherwise `retryable: true`:
   send the collection again with a new `validationId`.
 - `rulesVersion` is the rules manifest's `version`, not the package's.

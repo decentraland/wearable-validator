@@ -210,14 +210,13 @@ function thumbnailOf(item: ReviewItem, files: Map<string, Uint8Array>): Uint8Arr
 }
 
 /**
- * Undecided only because the model gave an answer that asking again would repeat — it said it cannot judge the item,
- * or refused for good — with nothing failed. A check that threw (a render server crash, a timeout) has no model answer
- * and may still be decided by a new attempt.
+ * Undecided only because the model answered that it cannot judge the item, with nothing failed. Any other unanswered
+ * check (a failed or refused call, a missing login, a check that threw) may be answered by a new attempt.
  */
 function cannotBeDecidedAgain(result: ItemResult, gate: Result, visual: Result): boolean {
   if (result.passed !== null || result.unsupported) return false;
   const errored = [...gate.checks, ...visual.checks].filter((row) => row.status === "errored");
-  return errored.length > 0 && errored.every((row) => row.review && !row.retryable);
+  return errored.length > 0 && errored.every((row) => row.inconclusive);
 }
 
 export function itemResult(item: ReviewItem, gate: Result, visual: Result): ItemResult {
@@ -267,7 +266,7 @@ export function mergeVisual(first: Result, again: Result): Result {
   };
 }
 
-/** `final`: undecided items no new attempt can decide — a request that cannot be vouched for (see `whyWithheld`), or a model that answered it cannot judge. */
+/** `final`: undecided items no new attempt can decide — a request that cannot be vouched for (see `whyWithheld`), or one the model answered it cannot judge. */
 export function collectionResult(request: ValidationRequest, items: ItemResult[], final: ReadonlySet<ItemResult> = new Set()): CollectionResultBody {
   const base = { validationId: request.validationId, collectionId: request.collectionId, rulesVersion: manifest.version, items };
   const undecided = items.filter((item) => item.passed === null);
