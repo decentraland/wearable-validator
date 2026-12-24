@@ -100,8 +100,9 @@ Published on the events topic, one per collection and attempt:
   `error` when an item is undecided (`passed: null`) and the collection is not rejected, or when there is no result to give.
 - With `error`: `reason: "unsupported"` and `retryable: false` when nothing failed and every undecided item is one the
   validator cannot judge — send it to a person. `retryable: false` without a `reason` when nothing failed
-  and every undecided item is one of those or one that cannot pass, with at least one of the latter: also for a
-  person, since sending the same content again ends the same way. `retryable: false` with no `reason` and no `items`
+  and every undecided item is one of those, one that cannot pass, or one the model said it cannot judge (an
+  inconclusive answer, or no model to ask), with at least one of the latter two: also for a person, since sending the
+  same content again ends the same way. `retryable: false` with no `reason` and no `items`
   when the request was refused or the callback refused the result: send it to a person too. Otherwise `retryable: true`:
   send the collection again with a new `validationId`.
 - `rulesVersion` is the rules manifest's `version`, not the package's.

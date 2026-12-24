@@ -381,7 +381,19 @@ describe("the review job", () => {
     const { reviewJob, sleeps } = await job(builder, [], undefined, SECRET, reviewer);
     await reviewJob.process(message(envelope(request([item(clean, ITEMS[0])]))));
     assert.deepEqual([reviewer.calls["visual-quality"], sleeps], [1, []]);
-    assert.equal(builder.body().items[0].passed, null);
+    const body = builder.body();
+    assert.equal(body.items[0].passed, null);
+    assert.deepEqual([body.verdict, body.reason, body.retryable], ["error", undefined, false], "sending it again would ask the same question");
+  });
+
+  it("still asks for the collection again when another item is undecided for a reason a new attempt may clear", async () => {
+    const builder = fakeBuilder([clean]);
+    const reviewer = flakyReviewer({}, { "visual-quality": inconclusive });
+    const { reviewJob } = await job(builder, [], undefined, SECRET, reviewer);
+    await reviewJob.process(message(envelope(request([item(clean, ITEMS[0]), item(clean, ITEMS[1], { contents: { "model.glb": "bafkreinothere" } })]))));
+    const body = builder.body();
+    assert.deepEqual(body.items.map((entry) => entry.passed), [null, null]);
+    assert.deepEqual([body.verdict, body.retryable], ["error", true]);
   });
 
   it("never asks again without a model: the same question would get the same answer", async () => {

@@ -78,7 +78,7 @@ export interface CollectionResultBody {
   verdict: "passed" | "rejected" | "error";
   /** error only: nothing failed and every undecided item is one the validator cannot judge. */
   reason?: "unsupported";
-  /** error only: sending the same collection again may decide it. */
+  /** error only: sending the same collection again may decide it; false when every undecided item is one no new attempt decides. */
   retryable?: boolean;
   rulesVersion: string;
   items: ItemResult[];
@@ -200,6 +200,16 @@ function thumbnailOf(item: ReviewItem, files: Map<string, Uint8Array>): Uint8Arr
   return files.get(path);
 }
 
+/**
+ * Undecided only because a check gave an answer that asking again would repeat — the model said it cannot judge the
+ * item, or no model could be asked — with nothing failed and no call that may still be answered.
+ */
+export function cannotBeDecidedAgain(result: ItemResult, gate: Result, visual: Result): boolean {
+  if (result.passed !== null || result.unsupported) return false;
+  const errored = [...gate.checks, ...visual.checks].filter((row) => row.status === "errored");
+  return errored.length > 0 && errored.every((row) => !row.retryable);
+}
+
 export function itemResult(item: ReviewItem, gate: Result, visual: Result): ItemResult {
   // no verdict from the code checks is no verdict for the item: a facial feature without errors (it is PNGs, no model
   // check can measure it) stays undecided; with an error the code checks already said false
@@ -247,12 +257,12 @@ export function mergeVisual(first: Result, again: Result): Result {
   };
 }
 
-/** `withheld`: the results of items whose request cannot be vouched for (see `whyWithheld`), which no new attempt can decide. */
-export function collectionResult(request: ValidationRequest, items: ItemResult[], withheld: ReadonlySet<ItemResult> = new Set()): CollectionResultBody {
+/** `final`: undecided items no new attempt can decide — a request that cannot be vouched for (see `whyWithheld`), or a model that answered it cannot judge. */
+export function collectionResult(request: ValidationRequest, items: ItemResult[], final: ReadonlySet<ItemResult> = new Set()): CollectionResultBody {
   const base = { validationId: request.validationId, collectionId: request.collectionId, rulesVersion: manifest.version, items };
   const undecided = items.filter((item) => item.passed === null);
   if (undecided.length === 0) return { ...base, verdict: items.some((item) => item.passed === false) ? "rejected" : "passed" };
-  if (!undecided.every((item) => item.unsupported || withheld.has(item))) return { ...base, verdict: "error", retryable: true };
+  if (!undecided.every((item) => item.unsupported || final.has(item))) return { ...base, verdict: "error", retryable: true };
   // a failed item is the creator's to fix before a person looks at the items the validator cannot decide
   if (items.some((item) => item.passed === false)) return { ...base, verdict: "rejected" };
   return { ...base, verdict: "error", ...(undecided.every((item) => item.unsupported) ? { reason: "unsupported" } : {}), retryable: false };
@@ -328,7 +338,7 @@ export function createReviewJob(components: ReviewJobComponents) {
   }
 
   /** One item's result, with what Slack shows of it: the thumbnail and the rendered views. */
-  async function validateItem(item: ReviewItem): Promise<{ result: ItemResult; thumbnail?: Uint8Array; captures: CaptureRecord[]; size?: ItemSize; files?: Map<string, Uint8Array> }> {
+  async function validateItem(item: ReviewItem): Promise<{ result: ItemResult; thumbnail?: Uint8Array; captures: CaptureRecord[]; size?: ItemSize; files?: Map<string, Uint8Array>; final?: boolean }> {
     const started = Date.now();
     let files: Map<string, Uint8Array> | undefined;
     let size: ItemSize | undefined;
@@ -341,7 +351,7 @@ export function createReviewJob(components: ReviewJobComponents) {
       const visual = await renderAndReview(item, input);
       const result = itemResult(item, gate, visual);
       log.info("item validated", { item: item.itemId, passed: String(result.passed), ms: Date.now() - started });
-      return { result, thumbnail: thumbnailOf(item, files), captures: visual.captures, size, files };
+      return { result, thumbnail: thumbnailOf(item, files), captures: visual.captures, size, files, final: cannotBeDecidedAgain(result, gate, visual) };
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       log.warn("item could not be validated", { item: item.itemId, reason });
@@ -446,20 +456,18 @@ export function createReviewJob(components: ReviewJobComponents) {
       // nothing is kept after the job exits: the channel is where a curator sees each item, as it is validated
       const run = await slack.collectionStarted(request);
       const items: ItemResult[] = [];
-      const withheld = new Set<ItemResult>();
+      const final = new Set<ItemResult>();
       const judgedItems: JudgedItem[] = [];
       const needs = new Map<ItemResult, NeedsCurator>();
       // a collection with an item that did not pass is never signed, so nothing more is judged
       let signable = Boolean(verdictSigningSecret);
       for (const item of request.items) {
-        const { result: judged, thumbnail, captures, size, files } = await validateItem(item);
+        const { result: judged, thumbnail, captures, size, files, final: undecidable } = await validateItem(item);
         // a throw here would fail every redelivery the same way, and the Builder would never get a result
         const reason = await whyWithheld(item).catch((error: unknown) => `The item's content hash could not be recomputed (${messageOf(error)}); a curator reviews it.`);
         const result = reason ? withoutPass(judged, reason) : judged;
-        if (reason) {
-          withheld.add(result);
-          log.warn("pass withheld", { item: item.itemId, reason });
-        }
+        if (reason || undecidable) final.add(result);
+        if (reason) log.warn("pass withheld", { item: item.itemId, reason });
         items.push(result);
         if (run) await slack.itemValidated(run.thread, { item, result, thumbnail, captures, size });
         if (!signable) continue;
@@ -474,7 +482,7 @@ export function createReviewJob(components: ReviewJobComponents) {
         if (needs.size > 0) judgedItems.length = 0;
         else if (request.collectionName) judgedItems.push({ item, result, files, captures: captures.filter(({ request: view }) => !view.skin) });
       }
-      let body = collectionResult(request, items, withheld);
+      let body = collectionResult(request, items, final);
       if (verdictSigningSecret && signable && body.verdict === "passed") {
         if (needs.size === 0 && !request.collectionName) needs.set(items[0], needsCurator("incomplete", "the request names no collection, and the marketplace shows its name"));
         if (needs.size === 0) {
