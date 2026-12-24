@@ -6,7 +6,7 @@
 import { imageSize } from "image-size";
 import { decode as decodeJpeg } from "jpeg-js";
 import { captureLabel, recipeRequests, recoloredShapes, rendererBuild, resolveCaptures, tintRequests } from "../../../logic/captures.js";
-import { askReviewer, errored, isExecution, skipped, unreadable } from "../../../logic/review.js";
+import { askReviewer, final, isExecution, skipped, unreadable } from "../../../logic/review.js";
 import { emptyCaptures } from "../render-valid/index.js";
 import { decodePngSafe, isJpegBytes, isPngBytes } from "../../../logic/images.js";
 import { manifest } from "../../../manifest/index.js";
@@ -219,7 +219,7 @@ export const thumbnailHonesty: CheckDefinition = {
     });
     if (typeof answer === "string") return unreadable(answer, metadata);
     // inconclusive is missing evidence, never a verdict — and the model's answer, so never retryable
-    if (answer.verdict === "inconclusive") return errored(answer.summary, metadata);
+    if (answer.verdict === "inconclusive") return final(answer.summary, metadata);
     const measured = `Compared the thumbnail with ${resolved.length} rendered views. ${answer.summary}`;
     if (answer.verdict === "matches") return { status: "passed", coverage: "complete", findings: [], measured, review: metadata };
     const where = ctx.item.thumbnailPath ?? "thumbnail.png";

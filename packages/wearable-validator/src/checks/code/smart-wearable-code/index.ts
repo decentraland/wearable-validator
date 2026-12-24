@@ -2,7 +2,7 @@
  * S-12 Smart wearable code — the bundle runs on every wearer's client, so a model reads it (as text, never run) and
  * says what it does; code that is malicious or spams players fails the item.
  */
-import { askReviewer, boundedText, errored, isExecution, object, skipped, unreadable } from "../../../logic/review.js";
+import { askReviewer, boundedText, final, isExecution, object, skipped, unreadable } from "../../../logic/review.js";
 import { isSmartWearable, readScene, resolveMain, sceneFiles } from "../../../logic/smart-wearable.js";
 import { manifest } from "../../../manifest/index.js";
 import { finding, type CheckContext, type CheckDefinition, type CheckMeta, type Prompt, type ReviewText } from "../../../types.js";
@@ -125,7 +125,7 @@ export const smartWearableCode: CheckDefinition = {
     if (!files.some((file) => !file.path.endsWith("scene.json"))) return skipped("No code bundle to review: see smart-wearable for the missing bundle.");
     const { maxCodeBytes, maxInputTokens, maxFindings } = ctx.manifest.smartWearableCode;
     const bytes = files.reduce((total, file) => total + file.bytes.length, 0);
-    if (bytes > maxCodeBytes) return errored(`The code is ${Math.round(bytes / 1024)} KB; the review reads up to ${Math.round(maxCodeBytes / 1024)} KB, so a curator reviews it.`);
+    if (bytes > maxCodeBytes) return final(`The code is ${Math.round(bytes / 1024)} KB; the review reads up to ${Math.round(maxCodeBytes / 1024)} KB, so a curator reviews it.`);
     const texts: ReviewText[] = files.map((file) => ({
       id: file.path,
       label: file.path.endsWith("scene.json") ? "The scene definition: its main script and requiredPermissions." : "The compiled bundle the scene runs.",
@@ -137,10 +137,10 @@ export const smartWearableCode: CheckDefinition = {
     if (typeof answer === "string") {
       // the model flagged the code but the answer cannot be read: a curator decides, never a second answer that may say "ok"
       const flagged = object(outcome.answer)?.verdict;
-      return flagged === "malicious" || flagged === "spam" ? errored(answer, outcome.metadata) : unreadable(answer, outcome.metadata);
+      return flagged === "malicious" || flagged === "spam" ? final(answer, outcome.metadata) : unreadable(answer, outcome.metadata);
     }
     // code too obscure to review goes to a curator: never retryable, so a later lucky "ok" cannot pass it
-    if (answer.verdict === "inconclusive") return errored(answer.summary, outcome.metadata);
+    if (answer.verdict === "inconclusive") return final(answer.summary, outcome.metadata);
     const measured = answer.summary;
     if (answer.verdict === "ok") return { status: "passed", coverage: "complete", findings: [], measured, review: outcome.metadata };
     return {

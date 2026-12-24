@@ -139,7 +139,8 @@ function itemVerdict(result: ItemResult): string {
   if (result.passed === true) return "✅ Passed";
   if (result.passed === false) return "❌ Failed";
   if (result.unsupported) return "🧑‍⚖️ No verdict: the validator cannot judge this kind of item — a curator decides";
-  return result.error ? "💥 No verdict: see the error" : "⚠️ No verdict: a visual check was not answered";
+  if (result.error) return "💥 No verdict: see the error";
+  return result.final ? "🧑‍⚖️ No verdict: a check left this item to a curator" : "⚠️ No verdict: a check was not answered; sending it again may decide it";
 }
 
 function collectionVerdict(body: CollectionResultBody): string {

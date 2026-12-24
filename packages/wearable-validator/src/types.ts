@@ -35,6 +35,8 @@ export interface CheckExecution {
   review?: ReviewMetadata;
   /** errored only: asking again may answer it — the model call failed or timed out, or its answer could not be read. */
   retryable?: boolean;
+  /** errored only: a new attempt must not replace this outcome (an inconclusive answer, a flag in an unreadable answer, an input beyond what the check reviews); a curator decides. */
+  final?: boolean;
 }
 
 export interface CheckResult {
@@ -55,6 +57,12 @@ export interface CheckResult {
    * verdict, no reviewer or credentials, a request over budget, an unavailable model, a check that threw.
    */
   retryable?: boolean;
+  /**
+   * errored only: a new attempt must not replace this outcome — the model said it cannot judge the item or flagged it in
+   * an answer that cannot be read, or the input is beyond what the check reviews — as opposed to a call that failed or a
+   * check that threw. A curator decides.
+   */
+  final?: boolean;
 }
 
 export interface Result {
