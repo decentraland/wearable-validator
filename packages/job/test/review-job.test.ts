@@ -643,6 +643,21 @@ describe("the review job", () => {
       assert.equal(ids.filter((id) => id.startsWith("Base")).length, 10);
     });
 
+    it("draws a recolourable wearable's tint renders for the thumbnail check and keeps them out of the listing review", async () => {
+      const rgb = await syntheticEntity(await syntheticZip({ glb: await syntheticGlb({ materialName: "RGB_Hair_MAT" }) }), `urn:decentraland:amoy:collections-v2:0x${"ab".repeat(20)}:7`);
+      const shown: Record<string, string[]> = {};
+      const ids = (request: ReviewRequest) => ((shown[request.check] ??= []).push(...request.images.map(({ id }) => id)), request.images.map(({ id }) => id));
+      const reviewer = flakyReviewer({}, {
+        "thumbnail-honesty": (request) => ({ verdict: "matches", summary: "Same item.", reviewedCaptureIds: ids(request), findings: [] }),
+        listing: (request) => ({ verdict: "ok", summary: "Fine.", reviewedCaptureIds: ids(request) })
+      });
+      assert.ok((await run([rgb], [item(rgb, ITEMS[0])], undefined, undefined, reviewer)).body.attestation);
+      const tinted = (check: string) => shown[check].filter((id) => id.endsWith("-tint")).length;
+      assert.equal(tinted("thumbnail-honesty"), 6);
+      assert.ok(shown.listing.length > 0);
+      assert.equal(tinted("listing"), 0);
+    });
+
     it("does not sign without the collection's name, asks no model about it, and says so on the first item", async () => {
       const reviewer = flakyReviewer({});
       const { body } = await run([clean], [item(clean, ITEMS[0]), item(clean, ITEMS[1])], undefined, undefined, reviewer, " ");

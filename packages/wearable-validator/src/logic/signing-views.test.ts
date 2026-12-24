@@ -129,6 +129,22 @@ describe("signingViews", () => {
     assert.equal(typeof result === "string" ? 0 : result.captures.length, 4);
   });
 
+  it("keeps the green-skin and tint renders the checks drew out of what the listing review sees", async () => {
+    const renderer = recordingRenderer();
+    const entity = await syntheticEntity(await syntheticZip({ kind: "wearable", glb: await syntheticGlb({ materialName: "RGB_Hair_MAT" }) }), URN);
+    const bytes = renderedFrame(manifest.rendering.imageSizePx);
+    const drawn = [{}, { skin: "00ff00" }, { hair: manifest.rendering.tint.hair }].map((scene, n) => {
+      const request = { id: `drawn-${n}`, key: `key-${n}`, bodyShape: "urn:decentraland:off-chain:base-avatars:BaseMale", view: "wearable", azimuthDegrees: 0, ...scene } as CaptureRequest;
+      return { request, bytes, sha256: "", width: 1, height: 1 };
+    });
+    const result = await signingViews(entity, renderer, drawn);
+    assert.ok(typeof result !== "string");
+    const ids = result.captures.map(({ request }) => request.id);
+    assert.ok(ids.includes("drawn-0"));
+    assert.ok(!ids.includes("drawn-1") && !ids.includes("drawn-2"), ids.join(", "));
+    assert.ok(renderer.asked.every(({ hair, skin }) => !hair && !skin));
+  });
+
   it("shows the colour textures once each, without their profiles, and not the normal map", async () => {
     const painted = pngBytes(16, 16);
     const { result } = await views({ textureImages: [{ bytes: painted }, { slot: "emissive", bytes: pngWithProfile(new Uint8Array(40)) }, { slot: "normal", size: 32 }], extraMaterialDefs: [{ name: "Copy", textures: [{ bytes: painted }] }] });

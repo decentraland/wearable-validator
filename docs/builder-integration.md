@@ -256,7 +256,7 @@ The listing review runs after every item is validated, only with the secret set,
 above applies. It asks the model about each item's name, description, tags and translations with the collection's name,
 its thumbnail and `image.png`, and these pictures, of one body shape when both use the same model:
 
-- the renders the checks used, without the motion pass.
+- the renders the checks used, without the motion pass and without the tint pass of a wearable with recolourable parts.
 - a wearable's fourth side (270 degrees), worn and alone, and the item alone tilted 30 degrees to show its top and its
   bottom. 30 degrees is the most the render server tilts, and it does not tilt a worn item or an emote.
 - an emote at a random moment of every half second of its clip, and at more where a prop appears or moves far, from two
