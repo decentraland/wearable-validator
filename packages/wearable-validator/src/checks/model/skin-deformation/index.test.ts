@@ -4,6 +4,7 @@ import { WebIO } from "@gltf-transform/core";
 import { validate, manifest, AVATAR_BONE_NAMES } from "../../../index.js";
 import { parseModel } from "../../../logic/gltf.js";
 import type { CheckContext } from "../../../types.js";
+import { EXPLORER_BONE_ORDER_BUG } from "../../docs.js";
 import { measureGeometry, skinDeformation, skinDeformationFindings } from "./index.js";
 import { found, status } from "#test/helpers/findings.js";
 import { cleanWeights, riggedGlb, type RiggedOptions } from "#test/helpers/rigged.js";
@@ -85,6 +86,16 @@ describe("skin-deformation (M-17)", () => {
       assert.match(found.message, /official armature/);
     });
 
+    it("names the Unity Explorer bug, the likely cause and an export that works", async () => {
+      const { findings } = await run({ jointOrder: alphabetical });
+      const { message } = findings[0];
+      assert.ok(message.includes(EXPLORER_BONE_ORDER_BUG));
+      assert.match(message, /can't pass validation with the bones in this order until that bug is fixed/);
+      assert.match(message, /A likely cause is Blender 5\.2/);
+      assert.match(message, /export it from a Blender version before 5\.2/);
+      assert.ok(skinDeformation.fix.includes(EXPLORER_BONE_ORDER_BUG));
+    });
+
     it("passes a file in another order when every bone it uses is still at the avatar's position", async () => {
       // the two last bones swapped: the band is weighted to the spine and the arms, which stay where they were
       const swapTail = (names: string[]): string[] => [...names.slice(0, -2), names[names.length - 1], names[names.length - 2]];
@@ -116,6 +127,8 @@ describe("skin-deformation (M-17)", () => {
       assert.ok((findings[0].measured as number) < config.jointOrder.errorShare);
       assert.equal(findings[0].data?.vertices, 9);
       assert.match(findings[0].message, /9 of 441 vertices, 2%/);
+      // a warning does not block the item, so it must not say so
+      assert.doesNotMatch(findings[0].message, /can't pass validation/);
     });
 
     it("errors once the share reaches the limit", async () => {

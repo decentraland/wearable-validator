@@ -10,4 +10,6 @@ export const UPLOADING = "https://docs.decentraland.org/creator/wearables-and-em
 export const SMART = "https://docs.decentraland.org/creator/scenes-sdk7/kinds-of-projects/smart-wearables";
 /** The Blender add-on that exports items with the settings the rules ask for; messages that name it link here. */
 export const BLENDER_TOOLKIT = "https://github.com/decentraland/dcl-blender-toolkit";
+/** The Unity Explorer bug that makes it match a file's bones by position instead of by name; skin-deformation links here while it is open. */
+export const EXPLORER_BONE_ORDER_BUG = "https://github.com/decentraland/unity-explorer/issues/10456";
 export const POLICY = "https://decentraland.org/content/";
