@@ -14,7 +14,7 @@ import { hasSkinnedPrimitive, poseDeltas, readSkinnedGeometryWithin, skinPositio
 import { wearableGeometryOnly } from "../../../logic/wearable-only.js";
 import { manifest, type Manifest } from "../../../manifest/index.js";
 import { finding, type CheckDefinition, type CheckExecution, type CheckMeta, type Finding } from "../../../types.js";
-import { BLENDER_TOOLKIT, WEARABLES } from "../../docs.js";
+import { BLENDER_TOOLKIT, EXPLORER_BONE_ORDER_BUG, WEARABLES } from "../../docs.js";
 
 const meta: CheckMeta = { name: "skin-deformation", group: "model", rule: "M-17", docs: `${WEARABLES}#skin-weighting` };
 
@@ -417,9 +417,11 @@ export function skinDeformationFindings(file: string, measurement: SkinMeasureme
     const share = order.vertices / measurement.vertices;
     const { errorShare } = config.jointOrder;
     const severity = share >= errorShare ? "error" : "warning";
+    // under the limit the finding only warns, so it must not say the item is blocked
+    const blocked = severity === "error" ? " The item can't pass validation with the bones in this order until that bug is fixed." : "";
     findings.push(
       finding(meta, severity,
-        `"${file}": the bones are in a different order than in the avatar, so in-world parts of the item follow the wrong bones, even if it looks right in Blender and in the Builder preview. Rig it on the official armature (Avatar_File.blend) and export again. (${order.vertices} of ${measurement.vertices} vertices, ${percentBeside(share, errorShare)}, up to ${round(order.maxOffset)} m off; worst on "${order.node}", where "${order.name}" takes the place of "${order.expected}".)`,
+        `"${file}": the bones are in a different order than in the avatar. Decentraland's Unity Explorer currently has a bug with files like this (${EXPLORER_BONE_ORDER_BUG}): in-world, parts of the item follow the wrong bones, even if it looks right in Blender and in the Builder preview.${blocked} A likely cause is Blender 5.2, whose glTF exporter sorts the bones by name, so exporting again from 5.2 gives the same result. Rig the item on the official armature (Avatar_File.blend) and export it from a Blender version before 5.2, such as 4.5 LTS. (${order.vertices} of ${measurement.vertices} vertices, ${percentBeside(share, errorShare)}, up to ${round(order.maxOffset)} m off; worst on "${order.node}", where "${order.name}" takes the place of "${order.expected}".)`,
         { where: file, measured: roundBeside(share, errorShare), limit: errorShare, data: { signal: "joint-order", vertices: order.vertices, offsetMeters: round(order.maxOffset), joints: order.joints, position: order.slot, bone: order.name, expected: order.expected, mesh: order.node } })
     );
   }
@@ -490,8 +492,8 @@ export const skinDeformation: CheckDefinition = {
   ...meta,
   title: "Skin deformation",
   describe: "A skinned mesh keeps its shape on the avatar: joints in the avatar's order, bound to the avatar's bind pose, weighted the same on both sides, and without parts that stretch or stay behind in standard poses.",
-  explanation: "The avatar moves your mesh with its own bones. If the file lists its joints in another order than the avatar's skeleton, was bound to a different skeleton pose, lost its weights on one side, or has a part weighted to the wrong bone, it collapses, stretches or spikes as soon as the avatar moves, even when it looks right in Blender.",
-  fix: `Rig on the official armature from the Blender toolkit (Avatar_File.blend, ${BLENDER_TOOLKIT}) without moving, scaling or re-orienting its bones, and don't apply the armature's transforms (Ctrl+A): the avatar's bones keep its 0.01 scale. In Weight Paint, check that both sides are painted the same, that small hanging parts follow the bone of the piece they hang from, and that head items are weighted to ${manifest.skinDeformation.headFollow.bone}. Then pose the armature (arms down, arms up, head turned) and look for spikes.`,
+  explanation: "The avatar moves your mesh with its own bones. If the file lists its joints in another order than the avatar's skeleton, was bound to a different skeleton pose, lost its weights on one side, or has a part weighted to the wrong bone, it collapses, stretches or spikes as soon as the avatar moves, even when it looks right in Blender. The joint order matters because of a bug in Decentraland's Unity Explorer, which matches bones by their position in the file instead of by name. Blender 5.2 sorts the bones by name when it exports, so an item can run into this even when its rig is correct, and it can't pass with the bones in that order until the bug is fixed.",
+  fix: `Rig on the official armature from the Blender toolkit (Avatar_File.blend, ${BLENDER_TOOLKIT}) without moving, scaling or re-orienting its bones, and don't apply the armature's transforms (Ctrl+A): the avatar's bones keep its 0.01 scale. If the bones are in the wrong order, export from a Blender version before 5.2, such as 4.5 LTS: Blender 5.2 sorts them by name on export, which Decentraland's Unity Explorer can't handle yet (${EXPLORER_BONE_ORDER_BUG}). Open a copy of your .blend there, because an older Blender can drop newer features. In Weight Paint, check that both sides are painted the same, that small hanging parts follow the bone of the piece they hang from, and that head items are weighted to ${manifest.skinDeformation.headFollow.bone}. Then pose the armature (arms down, arms up, head turned) and look for spikes.`,
   details: DETAILS,
   appliesTo: (ctx) => {
     const base = wearableGeometryOnly(ctx);
